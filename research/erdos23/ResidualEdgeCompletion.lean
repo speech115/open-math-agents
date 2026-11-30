@@ -125,19 +125,16 @@ private def adjoin (G : SimpleGraph V) (A : Finset V) : SimpleGraph (Option V) w
   symm := ⟨by intro x y h; cases x <;> cases y <;> first | exact h | exact SimpleGraph.Adj.symm h⟩
   loopless := ⟨by intro x; cases x with | none => exact id | some x => exact fun h => h.ne rfl⟩
 
-private theorem parent_extension (G : SimpleGraph V) (order : Fintype.card V = 10)
-    (tri : G.CliqueFree 3) (lo : 18 ≤ G.edgeFinset.card) (hi : G.edgeFinset.card ≤ 22) :
-    ∃ K : SimpleGraph (Option V), K.CliqueFree 3 ∧ K.edgeFinset.card = 22 ∧
+/-- Attach a new vertex to a chosen number of vertices in one neighborhood.
+They form an independent set, so every edge among old vertices is preserved. -/
+theorem extend_to_edges (G : SimpleGraph V) (tri : G.CliqueFree 3) (target : ℕ)
+    (hi : G.edgeFinset.card ≤ target) (room : ∃ w, target - G.edgeFinset.card ≤ G.degree w) :
+    ∃ K : SimpleGraph (Option V), K.CliqueFree 3 ∧ K.edgeFinset.card = target ∧
       ∀ x y, K.Adj (some x) (some y) ↔ G.Adj x y := by
   classical
-  have large : ∃ w, 4 ≤ G.degree w := by
-    by_contra! h
-    have total := sum_le_sum (s := (univ : Finset V)) (fun x _ => Nat.le_of_lt_succ (h x))
-    simp [G.sum_degrees_eq_twice_card_edges,order] at total
-    omega
-  obtain ⟨w,hw⟩ := large
+  obtain ⟨w,hw⟩ := room
   obtain ⟨A,sub,nA⟩ := exists_subset_card_eq
-    (show 22-G.edgeFinset.card ≤ (G.neighborFinset w).card by rw [G.card_neighborFinset_eq_degree]; omega)
+    (show target-G.edgeFinset.card ≤ (G.neighborFinset w).card by simpa using hw)
   have ind {x y : V} (hx : x ∈ A) (hy : y ∈ A) : ¬ G.Adj x y := fun h =>
     tri _ (is3Clique_triple_iff.mpr
       ⟨(G.mem_neighborFinset w x).mp (sub hx),(G.mem_neighborFinset w y).mp (sub hy),h⟩)
@@ -170,6 +167,22 @@ private theorem parent_extension (G : SimpleGraph V) (order : Fintype.card V = 1
   have enough := K.degree_le_card_edgeFinset (v := none)
   omega
 
+/-- A triangle-free graph with ten vertices and at least sixteen edges has
+a vertex of degree at least four, allowing up to four edges to be added. -/
+theorem extend_ten (G : SimpleGraph V) (order : Fintype.card V = 10) (tri : G.CliqueFree 3)
+    (target : ℕ) (lo : 16 ≤ G.edgeFinset.card) (hi : G.edgeFinset.card ≤ target)
+    (gap : target ≤ G.edgeFinset.card + 4) :
+    ∃ K : SimpleGraph (Option V), K.CliqueFree 3 ∧ K.edgeFinset.card = target ∧
+      ∀ x y, K.Adj (some x) (some y) ↔ G.Adj x y := by
+  classical
+  have large : ∃ w, 4 ≤ G.degree w := by
+    by_contra! h
+    have total := sum_le_sum (s := (univ : Finset V)) (fun x _ => Nat.le_of_lt_succ (h x))
+    simp [G.sum_degrees_eq_twice_card_edges,order] at total
+    omega
+  obtain ⟨w,hw⟩ := large
+  exact extend_to_edges G tri target hi ⟨w,by omega⟩
+
 /-- Each of the two four-regular models uses the original labeling of the common table. -/
 private theorem regular_index (j : Fin 2) :
     ∃ k : Fin 698, ∀ x y, Erdos23Regular22.regularAdj j x y =
@@ -185,7 +198,7 @@ theorem parent_embedding (G : SimpleGraph V) (order : Fintype.card V = 10)
     ∃ (k : Fin 698) (f : V ↪ Fin 11), ∀ x y,
       Erdos23Residual22Census.childAdj k (f x) (f y) = true ↔ G.Adj x y := by
   classical
-  obtain ⟨K,ht,m,old⟩ := parent_extension G order tri lo hi
+  obtain ⟨K,ht,m,old⟩ := extend_ten G order tri 22 (by omega) hi (by omega)
   have sz : Fintype.card (Option V) = 11 := by simp [order]
   have models : ∃ (k : Fin 698) (e : Fin 11 ≃ Option V), ∀ x y,
       Erdos23Residual22Census.childAdj k x y = true ↔ K.Adj (e x) (e y) := by
@@ -244,6 +257,8 @@ theorem twenty_one_delete_minimum (G : SimpleGraph V) (order : Fintype.card V = 
   simp only [used,mem_map,mem_univ,true_and]
   rfl
 
+#print axioms extend_to_edges
+#print axioms extend_ten
 #print axioms twenty_one_delete_minimum
 #print axioms parent_embedding
 #print axioms twenty_one_of_free_pair
