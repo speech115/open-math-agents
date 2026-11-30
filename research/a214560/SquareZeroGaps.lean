@@ -232,6 +232,286 @@ theorem even_length_gap (n k e : ℕ) (hk : 4 ≤ k) (he : 3 ≤ e)
   have : 3 * k < 2 * (e + 1) := (Nat.pow_lt_pow_iff_right (by decide : 1 < 2)).1 hpow
   omega
 
+private theorem two_pow_mod_seven (e : ℕ) :
+    2 ^ e % 7 = if e % 3 = 0 then 1 else if e % 3 = 1 then 2 else 4 := by
+  induction e with
+  | zero => decide
+  | succ e ih =>
+    rw [pow_succ, Nat.mul_mod, ih]
+    split_ifs <;> omega
+
+/-- A squarefree factor of b^2*t in a square C*(b^2*t) must divide C. -/
+private theorem squarefree_part_dvd (C b t n : ℕ) (hb : 0 < b) (ht : Squarefree t)
+    (h : n ^ 2 = C * (b ^ 2 * t)) : t ∣ C := by
+  have hb2 : b ^ 2 ∣ n ^ 2 := ⟨C * t, by rw [h]; ring⟩
+  obtain ⟨u, hu⟩ := (Nat.pow_dvd_pow_iff (by decide : 2 ≠ 0)).mp hb2
+  have hc : u ^ 2 = C * t := by
+    apply Nat.eq_of_mul_eq_mul_left (pow_pos hb 2)
+    calc
+      b ^ 2 * u ^ 2 = n ^ 2 := by rw [hu, mul_pow]
+      _ = b ^ 2 * (C * t) := by rw [h]; ring
+  obtain ⟨v, hv⟩ := ht.isRadical 2 u (hc ▸ dvd_mul_left t C)
+  refine ⟨v ^ 2, ?_⟩
+  apply Nat.eq_of_mul_eq_mul_left (Nat.pos_of_ne_zero ht.ne_zero)
+  calc
+    t * C = u ^ 2 := by rw [hc, mul_comm]
+    _ = t * (t * v ^ 2) := by rw [hv]; ring
+
+/-- If 8 divides a>0, then 7*(a^3-1) cannot be a square. -/
+theorem seven_cube_obstruction (a n : ℕ) (ha : 0 < a) (h8 : 8 ∣ a) :
+    n ^ 2 + 7 ≠ 7 * a ^ 3 := by
+  intro h
+  let B := a ^ 2 + a + 1
+  let C := 7 * (a - 1)
+  have hsub : a - 1 + 1 = a := by omega
+  have hC : C + 7 = 7 * a := by dsimp [C]; omega
+  have hBC : n ^ 2 = C * B := by
+    dsimp [B]
+    nlinarith [congrArg (· * (a ^ 2 + a + 1)) hC]
+  obtain ⟨t, b, ht, hb, hBt, hsf⟩ := Nat.sq_mul_squarefree_of_pos (n := B) (by dsimp [B]; omega)
+  have htC := squarefree_part_dvd C b t n hb hsf (by rwa [hBt])
+  have htB : t ∣ B := ⟨b ^ 2, by rw [← hBt]; ring⟩
+  have hres : C * (a + 2) + 21 = 7 * B := by
+    dsimp [B]
+    nlinarith [congrArg (· * (a + 2)) hC]
+  have ht21 : t ∣ 21 := (Nat.dvd_add_iff_right (dvd_mul_of_dvd_left htC (a + 2))).2
+    (hres ▸ dvd_mul_of_dvd_right htB 7)
+  have hdivs : ∀ j ∈ (21 : ℕ).divisors, j = 1 ∨ j = 3 ∨ j = 7 ∨ j = 21 := by decide
+  have hcases := hdivs t (Nat.mem_divisors.mpr ⟨ht21, by decide⟩)
+  have hBmod : B % 8 = 1 := by
+    dsimp [B]
+    have hm := Nat.mod_eq_zero_of_dvd h8
+    simp [Nat.add_mod, Nat.pow_mod a 2 8, hm]
+  have htest : ∀ t' ∈ ([1, 3, 7, 21] : List ℕ), ∀ r : Fin 8,
+      (r.val ^ 2 * t') % 8 = 1 → t' = 1 := by decide
+  have ht1 := htest t (by simpa only [List.mem_cons, List.mem_nil_iff, or_false] using hcases)
+    ⟨b % 8, Nat.mod_lt _ (by decide)⟩ (by
+      change ((b % 8) ^ 2 * t) % 8 = 1
+      calc
+        _ = (b ^ 2 * t) % 8 := ((Nat.mod_modEq b 8).pow 2).mul_right t
+        _ = 1 := by rw [hBt, hBmod])
+  have hb2 : b ^ 2 = a ^ 2 + a + 1 := by simpa [ht1, B] using hBt
+  rcases le_or_gt b a with hba | hab
+  · nlinarith [Nat.pow_le_pow_left hba 2]
+  · nlinarith [Nat.pow_le_pow_left (show a + 1 ≤ b by omega) 2]
+
+/-- The three-zero equation with its extra zero third from the left has exactly
+the roots 7 and 21. Their extra zero positions (counted from the right at 0)
+are 3 and 6 respectively. -/
+theorem third_from_left (n e : ℕ) (he : 3 ≤ e) :
+    n ^ 2 + 7 + 2 ^ e = 2 ^ (e + 3) ↔ (n = 7 ∧ e = 3) ∨ (n = 21 ∧ e = 6) := by
+  constructor
+  · intro h
+    rw [pow_add] at h
+    have heq : n ^ 2 + 7 = 7 * 2 ^ e := by norm_num at h; omega
+    have hd : 7 ∣ n ^ 2 := (Nat.dvd_add_iff_left (dvd_refl 7)).2
+      (heq ▸ dvd_mul_right _ _)
+    obtain ⟨r, hr⟩ := (show Nat.Prime 7 by decide).dvd_of_dvd_pow hd
+    have h7 : 7 * r ^ 2 + 1 = 2 ^ e := by rw [hr] at heq; nlinarith
+    have hm : 2 ^ e % 7 = 1 := by omega
+    rw [two_pow_mod_seven] at hm
+    split_ifs at hm <;> try contradiction
+    rename_i hm0
+    let m := e / 3
+    have hem : e = m * 3 := by dsimp [m]; omega
+    have hm2 : m < 3 := by
+      by_contra! hm3
+      have h8 : 8 ∣ 2 ^ m := pow_dvd_pow 2 hm3
+      apply seven_cube_obstruction (2 ^ m) n (by positivity) h8
+      rwa [hem, pow_mul] at heq
+    have hecases : e = 3 ∨ e = 6 := by omega
+    rcases hecases with rfl | rfl <;> norm_num at heq
+    · left
+      exact ⟨by nlinarith, rfl⟩
+    · right
+      exact ⟨by nlinarith, rfl⟩
+  · rintro (⟨rfl, rfl⟩ | ⟨rfl, rfl⟩) <;> decide
+
+/-- Every odd divisor of n^2+7 has a square residue modulo 7. -/
+theorem odd_divisor_residue (n D : ℕ) (hOdd : Odd D) (hd : D ∣ n ^ 2 + 7) :
+    D % 7 = 0 ∨ D % 7 = 1 ∨ D % 7 = 2 ∨ D % 7 = 4 := by
+  have hrec : jacobiSym (-7) D = jacobiSym (D : ℤ) 7 := by
+    rw [jacobiSym.neg 7 hOdd]
+    rcases Nat.odd_mod_four_iff.mp (Nat.odd_iff.mp hOdd) with h1 | h3
+    · rw [ZMod.χ₄_nat_one_mod_four h1, one_mul]
+      exact jacobiSym.quadratic_reciprocity_one_mod_four' (a := 7) (by decide) h1
+    · rw [ZMod.χ₄_nat_three_mod_four h3, neg_one_mul]
+      have h := jacobiSym.quadratic_reciprocity_three_mod_four (a := 7) (by decide) h3
+      change jacobiSym 7 D = -jacobiSym (D : ℤ) 7 at h
+      rw [h, neg_neg]
+  have hz := (ZMod.natCast_eq_zero_iff _ _).2 hd
+  push_cast at hz
+  have hs : IsSquare ((-7 : ℤ) : ZMod D) := by
+    refine ⟨(n : ZMod D), ?_⟩
+    push_cast
+    linear_combination -hz
+  have hgood : jacobiSym (D : ℤ) 7 ≠ -1 := fun hbad =>
+    ZMod.nonsquare_of_jacobiSym_eq_neg_one (hrec.trans hbad) hs
+  rw [jacobiSym.mod_left] at hgood
+  have hr : (D : ℤ) % 7 = (D % 7 : ℕ) := by omega
+  rw [show ((7 : ℕ) : ℤ) = 7 by rfl, hr] at hgood
+  have h7 := Nat.mod_lt D (by decide : 0 < 7)
+  interval_cases hD : D % 7 <;> simp_all <;> norm_num at hgood
+
+private theorem mersenne_dvd (n e s : ℕ) (h : n ^ 2 + 7 + 2 ^ e = 2 ^ (e + s)) :
+    2 ^ s - 1 ∣ n ^ 2 + 7 := by
+  refine ⟨2 ^ e, ?_⟩
+  rw [pow_add] at h
+  have hp : 2 ^ s - 1 + 1 = 2 ^ s := Nat.sub_add_cancel (Nat.one_le_pow _ _ (by decide))
+  nlinarith [congrArg (· * 2 ^ e) hp]
+
+/-- Any divisor t of the gap between the leading length and the third zero
+must avoid 2 modulo 3. This includes divisors arbitrarily far below the gap. -/
+theorem gap_divisor_sieve (n e s : ℕ) (h : n ^ 2 + 7 + 2 ^ e = 2 ^ (e + s)) :
+    ∀ t : ℕ, t ∣ s → t % 3 ≠ 2 := by
+  intro t hts ht
+  have ht2 : 2 ≤ t := by omega
+  have htp := two_pow_mod_seven t
+  simp [ht] at htp
+  have hone : 2 ^ t - 1 + 1 = 2 ^ t := Nat.sub_add_cancel (Nat.one_le_pow _ _ (by decide))
+  have heven : 2 ∣ 2 ^ t := dvd_pow_self _ (by omega)
+  have hodd : Odd (2 ^ t - 1) := Nat.odd_iff.mpr (by omega)
+  have hd := (Nat.pow_sub_one_dvd_pow_sub_one 2 hts).trans (mersenne_dvd n e s h)
+  have := odd_divisor_residue n _ hodd hd
+  omega
+
+private def octalRepunit : ℕ → ℕ
+  | 0 => 0
+  | u + 1 => 8 * octalRepunit u + 1
+
+private theorem octal_repunit_properties (u : ℕ) :
+    2 ^ (3 * u) = 7 * octalRepunit u + 1 ∧ octalRepunit u % 7 = u % 7 := by
+  induction u with
+  | zero => decide
+  | succ u ih =>
+    rw [Nat.mul_succ, pow_add, octalRepunit]
+    constructor
+    · rw [ih.1]
+      ring
+    · omega
+
+private theorem seven_sq_not_dvd (n : ℕ) : ¬49 ∣ n ^ 2 + 7 := by
+  intro h
+  have hr := Nat.mod_eq_zero_of_dvd h
+  rw [Nat.add_mod, Nat.pow_mod] at hr
+  have h49 : ∀ r : Fin 49, (r.val ^ 2 % 49 + 7 % 49) % 49 ≠ 0 := by decide
+  exact h49 ⟨n % 49, Nat.mod_lt _ (by decide)⟩ hr
+
+/-- When 3u divides the gap, u is a nonzero quadratic residue modulo seven.
+For instance this eliminates every multiple of 9 or 21. -/
+theorem triple_gap_divisor_sieve (n e s : ℕ) (h : n ^ 2 + 7 + 2 ^ e = 2 ^ (e + s))
+    (u : ℕ) (hu : 0 < u) (hus : 3 * u ∣ s) : u % 7 = 1 ∨ u % 7 = 2 ∨ u % 7 = 4 := by
+  obtain ⟨hpow, hmod⟩ := octal_repunit_properties u
+  have hd := (Nat.pow_sub_one_dvd_pow_sub_one 2 hus).trans (mersenne_dvd n e s h)
+  rw [hpow, Nat.add_sub_cancel] at hd
+  have hud := (dvd_mul_left (octalRepunit u) 7).trans hd
+  have hodd : Odd (octalRepunit u) := by
+    obtain ⟨v, rfl⟩ := Nat.exists_eq_succ_of_ne_zero hu.ne'
+    exact Nat.odd_iff.mpr (by rw [octalRepunit]; omega)
+  have hclasses := odd_divisor_residue n _ hodd hud
+  have hnonzero : octalRepunit u % 7 ≠ 0 := by
+    intro h0
+    obtain ⟨v, hv⟩ := Nat.dvd_of_mod_eq_zero h0
+    apply seven_sq_not_dvd n
+    apply dvd_trans _ hd
+    exact ⟨v, by rw [hv]; ring⟩
+  omega
+
+/-- On the assigned residue class, every three-zero square other than 7^2
+must have its extra zero at least seventh from the left. -/
+theorem gap_at_least_seven (n : ℕ) (hn : n % 4 = 3) (h7 : 7 < n)
+    (ha : OeisA214560.a n = 3) :
+    let L := (Nat.digits 2 (n ^ 2)).length
+    ∃ e, 3 ≤ e ∧ e + 7 ≤ L ∧ n ^ 2 + 7 + 2 ^ e = 2 ^ L := by
+  obtain ⟨e, he, hlen, h⟩ := (odd_square_cases n (by omega) (by omega)).2.2 ha
+  let L := (Nat.digits 2 (n ^ 2)).length
+  let s := L - e
+  have hs : e + s = L := by dsimp [s, L]; omega
+  have heq : n ^ 2 + 7 + 2 ^ e = 2 ^ (e + s) := hs ▸ h
+  have hpos : 0 < s := by dsimp [s, L]; omega
+  have hsodd := three_zero_parity n (e + s) e heq
+  have hex5 := gap_divisor_sieve n e s heq 5
+  have hex3 : s ≠ 3 := by
+    intro heq3
+    rw [heq3] at heq
+    have := (third_from_left n e he).1 heq
+    omega
+  have hex1 : s ≠ 1 := by
+    intro heq1
+    rw [heq1, pow_succ 2 e] at heq
+    have hc := OMArn202274H1.ramanujan_nagell n e (by omega)
+    have h11 : n = 11 := by omega
+    subst n
+    exact absurd ha (by decide)
+  refine ⟨e, he, ?_, h⟩
+  change e + 7 ≤ L
+  by_contra! hlt
+  have h5 : s = 5 := by omega
+  exact hex5 (by rw [h5]) (by decide)
+
+private theorem odd_of_three_zeroes (n : ℕ) (h : OeisA214560.a n = 3) : n % 2 = 1 := by
+  by_contra! hn
+  have hnpos : n ≠ 0 := by rintro rfl; exact absurd h (by decide)
+  let m := n / 2
+  have hm : n = 2 * m := by dsimp [m]; omega
+  have hmp : 0 < m := by omega
+  rw [hm, OMA.R_OeisA214560_conjecture_R1.a_two_mul m hmp] at h
+  have hsmall := (all_at_most_two m).1 (by omega)
+  have h1 : m ≠ 1 := by
+    intro heq
+    rw [heq] at h
+    exact absurd h (by decide)
+  have ht : OeisA214560.a m = 2 := (exactly_two m).2 (by omega)
+  omega
+
+/-- Exactly two squares with three binary zeroes start with the three bits 110.
+The quotient discards all bits to the right of the leading three. -/
+theorem prefix_110 (n : ℕ) :
+    (OeisA214560.a n = 3 ∧ n ^ 2 / 2 ^ ((Nat.digits 2 (n ^ 2)).length - 3) = 6) ↔
+      n = 7 ∨ n = 21 := by
+  constructor
+  · rintro ⟨ha, hprefix⟩
+    have hn : 3 ≤ n := by
+      by_contra! h
+      interval_cases n <;> exact absurd ha (by decide)
+    obtain ⟨e, he, hlt, h⟩ := (odd_square_cases n hn (odd_of_three_zeroes n ha)).2.2 ha
+    let L := (Nat.digits 2 (n ^ 2)).length
+    let k := L - 3
+    let P : ℕ := 2 ^ k
+    have hL : k + 3 = L := by dsimp [k, L]; omega
+    change n ^ 2 / P = 6 at hprefix
+    change n ^ 2 + 7 + 2 ^ e = 2 ^ L at h
+    have hc : n ^ 2 + 7 + 2 ^ e = P * 8 := by
+      rwa [← hL, pow_add] at h
+    have hp : 0 < P := pow_pos (by decide) k
+    have hlo := (Nat.le_div_iff_mul_le hp).1 hprefix.ge
+    have hhi := (Nat.div_lt_iff_lt_mul hp).1 (show n ^ 2 / P < 7 by omega)
+    have he8 : 8 ≤ 2 ^ e := Nat.pow_le_pow_right (by decide : 0 < 2) he
+    have hek : e = k := by
+      rcases lt_trichotomy e k with hsmall | heq | hbig
+      · have hbound : 2 ^ (e + 1) ≤ P := Nat.pow_le_pow_right (by decide : 0 < 2) hsmall
+        rw [pow_succ] at hbound
+        omega
+      · exact heq
+      · have hbound := Nat.pow_le_pow_right (by decide : 0 < 2) (show k + 1 ≤ e by omega)
+        change P * 2 ≤ 2 ^ e at hbound
+        omega
+    have hel : L = e + 3 := by omega
+    rw [hel] at h
+    have hroots := (third_from_left n e he).1 h
+    omega
+  · rintro (rfl | rfl) <;> decide
+
+#print axioms prefix_110
+
+#print axioms triple_gap_divisor_sieve
+#print axioms gap_at_least_seven
+
+#print axioms odd_divisor_residue
+#print axioms gap_divisor_sieve
+#print axioms seven_cube_obstruction
+#print axioms third_from_left
+
 #print axioms exactly_two
 #print axioms sharp_cutoff
 #print axioms three_zero_parity
