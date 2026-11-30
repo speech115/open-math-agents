@@ -3157,6 +3157,328 @@ theorem degree_eleven_except_eighteen (ht : G.CliqueFree 3) (hn : Fintype.card V
   · exact degree_eleven_all_nineteen G ht hn v dv nineteen
   exact degree_eleven_residual_ge_twenty G ht hn v dv (show 20 ≤ m by omega)
 
+/-- At eighteen residual edges, moving an independent residual set and
+optimizing the colors of the root neighbors must pay for every residual edge
+cut by the move, unless the required global coloring already exists. -/
+private theorem independent_move_cost (ht : G.CliqueFree 3) (v : V)
+    (bad : ∀ c, 34 < loss G c) (S : Finset V) :
+    let U := G.neighborFinset v
+    let R := Uᶜ.erase v
+    rect G R R = 36 → S ⊆ R → (∀ i ∈ S, ∀ j ∈ S, ¬ G.Adj i j) →
+      rect G S R ≤ ∑ x ∈ U, splitTerm G S (R \ S) true x := by
+  classical
+  intro U R edges sub ind
+  let T := R \ S
+  have parts : S ∪ T = R := union_sdiff_of_subset sub
+  have dis : Disjoint S T := disjoint_sdiff
+  have zero := rect_independent G S ind
+  have across : rect G S R = rect G S S + rect G S T := by
+    conv_lhs => rw [← parts]
+    unfold rect; simp_rw [sum_union dis]; rw [sum_add_distrib]
+  have total := rect_union_square G S T dis
+  rw [parts,edges] at total
+  obtain ⟨f,h⟩ := split_extension G ht v S T parts dis true
+  change loss G f = rect G S S + rect G T T + 2*∑ x ∈ U, splitTerm G S T true x at h
+  have := bad f
+  have := loss_twice G f
+  change rect G S R ≤ ∑ x ∈ U, splitTerm G S T true x
+  omega
+
+/-- Root neighbors with the same attachment can all switch color together. -/
+private theorem repeated_attachment (ht : G.CliqueFree 3) (v : V)
+    (bad : ∀ f, 34 < loss G f) (S K : Finset V) :
+    let U := G.neighborFinset v
+    let R := Uᶜ.erase v
+    rect G R R = 36 → S ⊆ R → (∀ i ∈ S, ∀ j ∈ S, ¬ G.Adj i j) → K ⊆ U →
+    (∀ x ∈ K, G.neighborFinset x ∩ R = S) →
+    (∀ y ∈ S, (G.neighborFinset y ∩ R).card ≤ (G.neighborFinset y ∩ U).card) →
+    K.card * (S.card-1) ≤ ∑ y ∈ S, ((G.neighborFinset y ∩ U).card - (G.neighborFinset y ∩ R).card) := by
+  classical
+  intro U R edges sub ind inside same le
+  let T := R \ S
+  let term (x : V) := splitTerm G S T true x
+  let pay (x : V) := if x ∈ K then S.card-1 else 0
+  have opt := independent_move_cost G ht v bad S edges sub ind
+  change rect G S R ≤ ∑ x ∈ U, term x at opt
+  have point (x : V) : term x + pay x ≤ (G.neighborFinset x ∩ S).card := by
+    have cap : term x ≤ (G.neighborFinset x ∩ S).card := by simp [term,splitTerm]
+    by_cases hx : x ∈ K
+    · have full := same x hx
+      have orig : S ⊆ G.neighborFinset x := full ▸ inter_subset_left
+      have eq := inter_eq_right.mpr orig
+      have empty : G.neighborFinset x ∩ T = ∅ := by
+        apply eq_empty_iff_forall_notMem.mpr; intro y hy
+        obtain ⟨xy,ys⟩ := mem_inter.mp hy
+        exact (mem_sdiff.mp ys).2 (full ▸ mem_inter.mpr ⟨xy,(mem_sdiff.mp ys).1⟩)
+      have one : term x ≤ 1 := by simp [term,splitTerm,empty]
+      simp only [pay,if_pos hx,eq] at cap ⊢
+      omega
+    · simpa [pay,hx] using cap
+  have charge : ∑ x ∈ U, pay x = K.card*(S.card-1) := by
+    change (∑ x ∈ U, if x ∈ K then S.card-1 else 0) = _
+    rw [← sum_filter]
+    have e : U.filter (· ∈ K) = K := by ext x; simp; exact fun h => inside h
+    simp [e]
+  have total := sum_le_sum (s := U) (fun x _ => point x)
+  rw [sum_add_distrib,charge] at total
+  have csum : (∑ x ∈ U, (G.neighborFinset x ∩ S).card) = rect G S U :=
+    (sum_congr rfl (fun x (_ : x ∈ U) => (arc_on G x S).symm)).trans (rect_symm G U S)
+  rw [csum] at total
+  have shift := sum_congr (rfl : S=S) (fun y hy => Nat.sub_add_cancel (le y hy))
+  rw [sum_add_distrib] at shift
+  have drow (L : Finset V) : (∑ y ∈ S, (G.neighborFinset y ∩ L).card) = rect G S L :=
+    sum_congr rfl fun y _ => (arc_on G y L).symm
+  rw [drow,drow] at shift
+  omega
+
+private theorem count_weighted_neighbors (U R : Finset V) (w : V → ℕ) :
+    (∑ x ∈ U, ∑ y ∈ G.neighborFinset x ∩ R, w y) =
+      ∑ y ∈ R, (G.neighborFinset y ∩ U).card * w y := by
+  classical
+  have row (x : V) : ∑ y ∈ G.neighborFinset x ∩ R, w y = ∑ y ∈ R, arc G x y * w y := by
+    rw [show G.neighborFinset x ∩ R = R.filter (G.Adj x) by ext y; simp [and_comm],sum_filter]
+    apply sum_congr rfl; intro y _; simp [arc,ite_mul]
+  simp_rw [row]; rw [sum_comm]
+  apply sum_congr rfl; intro y _
+  simp_rw [← sum_mul,arc_symm G _ y,arc_on]
+
+private theorem root_edge_count (ht : G.CliqueFree 3) (v : V) :
+    let U := G.neighborFinset v
+    let R := Uᶜ.erase v
+    2*G.edgeFinset.card = rect G R R + 2*G.degree v + 2*rect G R U := by
+  classical
+  intro U R
+  have vr : v ∉ R := notMem_erase _ _
+  have cover : insert v R = Uᶜ := insert_erase (by simp [U])
+  have z := rect_independent G U (fun i hi j hj ij =>
+    ht _ (SimpleGraph.is3Clique_triple_iff.mpr ⟨(G.mem_neighborFinset v i).mp hi,(G.mem_neighborFinset v j).mp hj,ij⟩))
+  have no : G.neighborFinset v ∩ R = ∅ := by
+    apply eq_empty_iff_forall_notMem.mpr
+    intro y hy; exact (mem_compl.mp (mem_erase.mp (mem_inter.mp hy).2).2) (mem_inter.mp hy).1
+  have noCross : rect G {v} R = 0 := by simp [rect,arc_on,no]
+  have inside := rect_union_square G {v} R (disjoint_singleton_left.mpr vr)
+  rw [singleton_union,cover,noCross,show rect G {v} {v} = 0 by simp [rect,arc]] at inside
+  have cross : rect G Uᶜ U = G.degree v + rect G R U := by
+    conv_lhs => rw [← cover]
+    simp [rect,sum_insert vr,arc_on,U]
+  have all := rect_union_square G U Uᶜ disjoint_compl_right
+  have count : rect G univ univ = 2*G.edgeFinset.card := by
+    unfold rect; simp_rw [arc_sum]; exact G.sum_degrees_eq_twice_card_edges
+  rw [union_compl,count,z,rect_symm G U Uᶜ,cross] at all
+  omega
+
+/-- A counterexample with an eighteen-edge residual must support each
+residual degree d by at least d edges to the eleven root neighbors. If c
+counts these latter edges at each vertex, switching a root neighbor and
+its whole residual neighborhood gives the weighted inequality below. -/
+theorem degree_eleven_eighteen_switches (ht : G.CliqueFree 3) (hn : Fintype.card V = 22)
+    (v : V) (dv : G.degree v = 11) :
+    let U := G.neighborFinset v
+    let R := Uᶜ.erase v
+    let d (y : V) := (G.neighborFinset y ∩ R).card
+    let c (y : V) := (G.neighborFinset y ∩ U).card
+    (G.comap (Subtype.val : R → V)).edgeFinset.card = 18 →
+    (∃ f, loss G f ≤ 34) ∨
+      ((∀ y ∈ R, d y ≤ c y ∧ d y ≤ 5) ∧
+      (∑ y ∈ R, c y) ≤ 11 + ∑ y ∈ R, c y * (c y - d y) ∧
+      41 ≤ ∑ y ∈ R, c y ∧ 70 ≤ G.edgeFinset.card) := by
+  classical
+  intro U R d c he
+  by_cases good : ∃ f, loss G f ≤ 34
+  · exact Or.inl good
+  push Not at good
+  right
+  have edges : rect G R R = 36 := by rw [induced_rect,he]
+  have high (y : V) : G.degree y ≤ 11 := by
+    by_contra! big
+    obtain ⟨f,h⟩ := high_degree_22 G ht hn y big
+    exact (good f).not_ge h
+  have budget (y : V) : c y + d y ≤ 11 := by
+    let N := G.neighborFinset y
+    have dis : Disjoint U R := disjoint_compl_right.mono_right (erase_subset _ _)
+    have h := card_union_of_disjoint (dis.mono (show N ∩ U ⊆ U from inter_subset_right)
+      (show N ∩ R ⊆ R from inter_subset_right))
+    have k : (N ∩ U ∪ N ∩ R).card ≤ G.degree y :=
+      (card_le_card (union_subset inter_subset_left inter_subset_left)).trans (G.card_neighborFinset_eq_degree y).le
+    have limit := high y
+    change (N ∩ U).card + (N ∩ R).card ≤ 11
+    omega
+  have counts (S : Finset V) : (∑ x ∈ U, (G.neighborFinset x ∩ S).card) = ∑ y ∈ S, c y := by
+    calc
+      _ = rect G U S := sum_congr rfl fun x _ => (arc_on G x S).symm
+      _ = rect G S U := rect_symm G U S
+      _ = _ := sum_congr rfl fun y _ => arc_on G y U
+  have le (y : V) (hy : y ∈ R) : d y ≤ c y := by
+    have h := independent_move_cost G ht v good {y} edges (singleton_subset_iff.mpr hy)
+      (by intro i hi j hj; simp only [mem_singleton] at hi hj; subst i; subst j; simp)
+    have row (x : V) : splitTerm G {y} (R \ {y}) true x ≤ (G.neighborFinset x ∩ {y}).card := by simp [splitTerm]
+    have k := sum_le_sum (s := U) (fun x _ => row x)
+    rw [counts] at k
+    simpa [rect,arc_on,d] using h.trans k
+  let w (y : V) := c y - d y
+  have balance (y : V) (hy : y ∈ R) : w y + d y = c y := Nat.sub_add_cancel (le y hy)
+  have wn (x : V) (hx : x ∈ U) : (G.neighborFinset x ∩ R).card ≤
+      1 + ∑ y ∈ G.neighborFinset x ∩ R, w y := by
+    let S := G.neighborFinset x ∩ R
+    have sub : S ⊆ R := inter_subset_right
+    have h := repeated_attachment G ht v good S {x} edges sub (fun i hi j hj ij =>
+      ht _ (SimpleGraph.is3Clique_triple_iff.mpr ⟨(G.mem_neighborFinset x i).mp (mem_inter.mp hi).1,
+        (G.mem_neighborFinset x j).mp (mem_inter.mp hj).1,ij⟩)) (singleton_subset_iff.mpr hx)
+      (fun t h => by rw [mem_singleton.mp h]) (fun y hy => le y (sub hy))
+    change ({x} : Finset V).card * (S.card-1) ≤ ∑ y ∈ S, w y at h
+    simp only [card_singleton,one_mul] at h
+    change S.card ≤ 1 + ∑ y ∈ S, w y
+    omega
+  have total := sum_le_sum (s := U) wn
+  rw [counts,sum_add_distrib,count_weighted_neighbors] at total
+  have size : U.card = 11 := (G.card_neighborFinset_eq_degree v).trans dv
+  simp only [sum_const,Nat.nsmul_eq_mul,mul_one,size] at total
+  change (∑ y ∈ R, c y) ≤ 11 + ∑ y ∈ R, c y * w y at total
+  have sd : (∑ y ∈ R, d y) = 36 :=
+    (sum_congr rfl (fun y (_ : y ∈ R) => (arc_on G y R).symm)).trans edges
+  have e := sum_congr (rfl : R=R) balance
+  rw [sum_add_distrib] at e
+  change (∑ y ∈ R, w y) + (∑ y ∈ R, d y) = ∑ y ∈ R, c y at e
+  rw [sd] at e
+  have enough : 41 ≤ ∑ y ∈ R, c y := by
+    by_contra! low
+    have four : (∑ y ∈ R, w y) ≤ 4 := by omega
+    have per (y : V) (hy : y ∈ R) : c y * w y ≤ 7*w y := by
+      have z := (single_le_sum (f := w) (fun i _ => Nat.zero_le (w i)) hy).trans four
+      have a := balance y hy
+      have b := budget y
+      exact Nat.mul_le_mul_right _ (show c y ≤ 7 by omega)
+    have k := sum_le_sum (s := R) per
+    rw [← mul_sum] at k
+    omega
+  have csum : rect G R U = ∑ y ∈ R, c y := sum_congr rfl fun y _ => arc_on G y U
+  have m := root_edge_count G ht v
+  change 2*G.edgeFinset.card = rect G R R + 2*G.degree v + 2*rect G R U at m
+  rw [edges,dv,csum] at m
+  exact ⟨fun y hy => ⟨le y hy,by have := le y hy; have := budget y; omega⟩,total,enough,by omega⟩
+
+/-- In the degree-eleven case the full deletion bound holds whenever the
+graph has at most 69 edges, or a residual vertex has degree at least six
+inside the residual. -/
+theorem degree_eleven_sparse (ht : G.CliqueFree 3) (hn : Fintype.card V = 22)
+    (v : V) (dv : G.degree v = 11) :
+    let R := (G.neighborFinset v)ᶜ.erase v
+    (G.edgeFinset.card ≤ 69 ∨ ∃ y ∈ R, 6 ≤ (G.neighborFinset y ∩ R).card) →
+      ∃ f, loss G f ≤ 34 := by
+  classical
+  intro R h
+  by_cases he : (G.comap (Subtype.val : R → V)).edgeFinset.card = 18
+  swap
+  · exact degree_eleven_except_eighteen G ht hn v dv he
+  rcases degree_eleven_eighteen_switches G ht hn v dv he with cut | ⟨bounds,_,_,edges⟩
+  · exact cut
+  rcases h with few | ⟨y,hy,big⟩
+  · omega
+  · have h := (bounds y hy).2
+    change (G.neighborFinset y ∩ R).card ≤ 5 at h
+    omega
+
+/-- If every root neighbor meets at most four residual vertices, any
+counterexample needs eight four-vertex attachments and at least five
+distinct such sets. This applies in particular if the residual has no
+independent set of size five. -/
+theorem degree_eleven_four_attachments (ht : G.CliqueFree 3) (hn : Fintype.card V = 22)
+    (v : V) (dv : G.degree v = 11) :
+    let U := G.neighborFinset v
+    let R := Uᶜ.erase v
+    let S (x : V) := G.neighborFinset x ∩ R
+    let E := U.filter (fun x => (S x).card = 4)
+    (G.comap (Subtype.val : R → V)).edgeFinset.card = 18 →
+    (∀ x ∈ U, (S x).card ≤ 4) →
+    (∃ f, loss G f ≤ 34) ∨ (8 ≤ E.card ∧ 5 ≤ (E.image S).card) := by
+  classical
+  intro U R S E he small
+  by_cases good : ∃ f, loss G f ≤ 34
+  · exact Or.inl good
+  have obstruction := (degree_eleven_eighteen_switches G ht hn v dv he).resolve_left good
+  push Not at good
+  obtain ⟨bounds,_,enough,_⟩ := obstruction
+  let c (y : V) := (G.neighborFinset y ∩ U).card
+  let w (y : V) := c y - (G.neighborFinset y ∩ R).card
+  let C := ∑ y ∈ R, c y
+  change 41 ≤ C at enough
+  have edges : rect G R R = 36 := by rw [induced_rect,he]
+  have totals : ∑ x ∈ U, (S x).card = C :=
+    (sum_congr rfl (fun x (_ : x ∈ U) => (arc_on G x R).symm)).trans
+      ((rect_symm G U R).trans (sum_congr rfl (fun y (_ : y ∈ R) => arc_on G y U)))
+  have size : U.card=11 := (G.card_neighborFinset_eq_degree v).trans dv
+  have bound : C ≤ 33 + E.card := by
+    have row (x) (hx : x ∈ U) : (S x).card ≤ 3 + (if (S x).card=4 then 1 else 0) := by
+      have h := small x hx
+      split <;> omega
+    have t := sum_le_sum (s := U) row
+    rw [totals,sum_add_distrib] at t
+    simpa [E,sum_boole,size] using t
+  have up : E.card ≤ 11 := (card_le_card (filter_subset _ _)).trans size.le
+  have deficit : (∑ y ∈ R, w y) + 36 = C := by
+    have k := sum_congr (rfl : R=R) (fun y hy => Nat.sub_add_cancel (bounds y hy).1)
+    rw [sum_add_distrib] at k
+    have eq : (∑ y ∈ R, (G.neighborFinset y ∩ R).card) = 36 :=
+      (sum_congr rfl (fun y (_ : y ∈ R) => (arc_on G y R).symm)).trans edges
+    rwa [eq] at k
+  have repeats (A : Finset V) (hA : A ∈ E.image S) :
+      3*(E.filter (fun x => S x = A)).card + 36 ≤ C := by
+    obtain ⟨t,et,rfl⟩ := mem_image.mp hA
+    have s4 : (S t).card=4 := (mem_filter.mp et).2
+    let K := E.filter (fun x => S x = S t)
+    have k := repeated_attachment G ht v good (S t) K edges inter_subset_right (fun i hi j hj ij =>
+      ht _ (SimpleGraph.is3Clique_triple_iff.mpr ⟨(G.mem_neighborFinset t i).mp (mem_inter.mp hi).1,
+        (G.mem_neighborFinset t j).mp (mem_inter.mp hj).1,ij⟩))
+      ((filter_subset _ _).trans (filter_subset _ _))
+      (fun _ h => (mem_filter.mp h).2) (fun i hi => (bounds i (mem_inter.mp hi).2).1)
+    change K.card * ((S t).card-1) ≤ ∑ y ∈ S t, w y at k
+    rw [s4] at k
+    have sub : (S t) ⊆ R := inter_subset_right
+    have lim := sum_le_sum_of_subset_of_nonneg sub (fun i _ _ => Nat.zero_le (w i))
+    change 3*K.card + 36 ≤ C
+    omega
+  right
+  refine ⟨by omega,?_⟩
+  by_contra! tooFew
+  have fibers := card_eq_sum_card_image S E
+  have cap (k : ℕ) (h : ∀ A ∈ E.image S, (E.filter (fun x => S x=A)).card ≤ k) :
+      E.card ≤ (E.image S).card*k := by
+    have t := sum_le_sum (s := E.image S) h
+    rw [← fibers] at t
+    simpa using t
+  have twice := cap 2 (fun A hA => by have h := repeats A hA; omega)
+  have once := cap 1 (fun A hA => by have h := repeats A hA; omega)
+  omega
+
+/-- A residual graph with independence number at most four and at most
+four independent four-sets already gives the cut bound. The hypotheses
+refer only to the ten-vertex residual graph. -/
+theorem degree_eleven_few_independent_fours (ht : G.CliqueFree 3) (hn : Fintype.card V = 22)
+    (v : V) (dv : G.degree v = 11) :
+    let R := (G.neighborFinset v)ᶜ.erase v
+    let independent (S : Finset V) := ∀ i ∈ S, ∀ j ∈ S, ¬ G.Adj i j
+    (∀ S ⊆ R, independent S → S.card ≤ 4) →
+    ((R.powersetCard 4).filter independent).card ≤ 4 → ∃ f, loss G f ≤ 34 := by
+  classical
+  intro R independent bounded few
+  by_cases he : (G.comap (Subtype.val : R → V)).edgeFinset.card = 18
+  swap
+  · exact degree_eleven_except_eighteen G ht hn v dv he
+  let S (x : V) := G.neighborFinset x ∩ R
+  let E := (G.neighborFinset v).filter (fun x => (S x).card = 4)
+  have ind (x : V) : independent (S x) := fun i hi j hj ij =>
+    ht _ (SimpleGraph.is3Clique_triple_iff.mpr ⟨(G.mem_neighborFinset x i).mp (mem_inter.mp hi).1,
+      (G.mem_neighborFinset x j).mp (mem_inter.mp hj).1,ij⟩)
+  rcases degree_eleven_four_attachments G ht hn v dv he
+    (fun x _ => bounded (S x) inter_subset_right (ind x)) with cut | ⟨_,many⟩
+  · exact cut
+  have sub : E.image S ⊆ (R.powersetCard 4).filter independent := by
+    intro A hA
+    obtain ⟨x,hx,rfl⟩ := mem_image.mp hA
+    exact mem_filter.mpr ⟨mem_powersetCard.mpr ⟨inter_subset_right,(mem_filter.mp hx).2⟩,ind x⟩
+  change 5 ≤ (E.image S).card at many
+  exact False.elim (by have h := (card_le_card sub).trans few; omega)
+
 end DenseNeighborhoodCut
 
 #print axioms DenseNeighborhoodCut.neighborhood_identity
@@ -3207,3 +3529,8 @@ end DenseNeighborhoodCut
 
 #print axioms DenseNeighborhoodCut.degree_eleven_all_nineteen
 #print axioms DenseNeighborhoodCut.degree_eleven_except_eighteen
+
+#print axioms DenseNeighborhoodCut.degree_eleven_eighteen_switches
+#print axioms DenseNeighborhoodCut.degree_eleven_sparse
+#print axioms DenseNeighborhoodCut.degree_eleven_four_attachments
+#print axioms DenseNeighborhoodCut.degree_eleven_few_independent_fours
