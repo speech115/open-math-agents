@@ -358,6 +358,8 @@ end OMA.ResolutionCurveW8
 
 namespace ResolutionNormalization
 
+universe u
+
 open AlgebraicGeometry CategoryTheory TopologicalSpace OMA.ResolutionCurveW8
 open scoped nonZeroDivisors
 
@@ -440,6 +442,162 @@ theorem resolution_of_normal_models (resolve : ∀ (k : Type u) [Field k] [Perfe
     refine ⟨e, ?_⟩
     simpa [Scheme.PartialIso.IsOver, Category.assoc] using congrArg (fun a => a ≫ f) he
   exact ⟨W, g ≫ f, hW, inferInstance, by simpa [t] using smooth, compOver.trans birat⟩
+
+
+private theorem etale_reduced_finite_algebra (k A : Type*) [Field k] [PerfectField k]
+    [CommRing A] [Algebra k A] [Module.Finite k A] [IsReduced A] : Algebra.Etale k A := by
+  classical
+  have : IsArtinianRing A := isArtinian_of_tower k inferInstance
+  let (m : MaximalSpectrum A) : Field (A ⧸ m.asIdeal) := Ideal.Quotient.field _
+  exact (Algebra.Etale.iff_exists_algEquiv_prod k A).mpr
+    ⟨MaximalSpectrum A,inferInstance,(fun m => A ⧸ m.asIdeal),inferInstance,inferInstance,
+      (IsArtinianRing.equivPi A).restrictScalars k,fun _ => ⟨inferInstance,inferInstance⟩⟩
+
+private theorem etale_of_finite_reduced_source {k : Type u} [Field k] [PerfectField k]
+    {X : Scheme.{u}} [IsReduced X] (f : X ⟶ Spec (.of k)) [IsFinite f] : Etale f := by
+  wlog hX : ∃ R, X = Spec R generalizing X
+  · let affineX : IsAffine X := isAffine_of_isAffineHom f
+    have hred : IsReduced (Spec Γ(X, ⊤)) := isReduced_of_isOpenImmersion X.isoSpec.inv
+    have : Etale (X.isoSpec.inv ≫ f) := this (X.isoSpec.inv ≫ f) ⟨_,rfl⟩
+    simpa using (inferInstance : Etale (X.isoSpec.hom ≫ X.isoSpec.inv ≫ f))
+  obtain ⟨R,rfl⟩ := hX
+  have : _root_.IsReduced R := (affine_isReduced_iff R).mp inferInstance
+  obtain ⟨φ,rfl⟩ := Spec.map_surjective f
+  have hfin := (IsFinite.SpecMap_iff φ).mp inferInstance
+  rw [HasRingHomProperty.Spec_iff (P := @Etale)]
+  let := φ.hom.toAlgebra
+  have : Module.Finite k R := hfin
+  exact etale_reduced_finite_algebra k R
+
+/-- A reduced zero-dimensional scheme of finite type over a perfect field
+is finite étale over that field, including when its underlying set is empty. -/
+theorem finite_etale_of_dimension_zero {k : Type u} [Field k] [PerfectField k]
+    {X : Scheme.{u}} [IsReduced X] (f : X ⟶ Spec (.of k)) [LocallyOfFiniteType f]
+    [QuasiCompact f] (hdim : topologicalKrullDim X ≤ 0) :
+    Finite X ∧ DiscreteTopology X ∧ IsFinite f ∧ Etale f := by
+  let : IsLocallyNoetherian X := LocallyOfFiniteType.isLocallyNoetherian f
+  let : IsArtinianScheme X :=
+    { toIsLocallyArtinian := IsLocallyArtinian.of_topologicalKrullDim_le_zero hdim
+      toCompactSpace := QuasiCompact.compactSpace_of_compactSpace f }
+  let : LocallyQuasiFinite f := .of_finite_preimage_singleton f (fun _ => Set.toFinite _)
+  let : IsFinite f := .of_locallyQuasiFinite f
+  exact ⟨inferInstance,inferInstance,inferInstance,etale_of_finite_reduced_source f⟩
+
+/-- A reduced closed subscheme supported on precisely the points where the
+given morphism is not smooth, finite étale over the ground field. -/
+def HasFiniteEtaleNonsmoothLocus {k : Type u} [Field k] {X : Scheme.{u}}
+    (f : X ⟶ Spec (.of k)) [LocallyOfFiniteType f] : Prop :=
+  ∃ (D : Scheme.{u}) (j : D ⟶ X), IsClosedImmersion j ∧ IsReduced D ∧
+    Set.range j = (f.smoothLocus : Set X)ᶜ ∧ Finite D ∧ DiscreteTopology D ∧
+    IsFinite (j ≫ f) ∧ Etale (j ≫ f)
+
+private theorem finite_etale_nonsmooth_of_dim_zero {k : Type u} [Field k] [PerfectField k]
+    {X : Scheme.{u}} (f : X ⟶ Spec (.of k)) [LocallyOfFiniteType f] [QuasiCompact f]
+    (h : topologicalKrullDim (((f.smoothLocus : Set X)ᶜ) : Set X) ≤ 0) :
+    HasFiniteEtaleNonsmoothLocus f := by
+  let Z : Closeds X := ⟨_, f.smoothLocus.isOpen.isClosed_compl⟩
+  let I := Scheme.IdealSheafData.vanishingIdeal Z
+  have hred : IsReduced I.subscheme := ResolutionLocusDimension.vanishing_subscheme_reduced Z
+  obtain ⟨hF,hD,hfin,het⟩ := finite_etale_of_dimension_zero (I.subschemeι ≫ f) h
+  exact ⟨I.subscheme,I.subschemeι,inferInstance,hred,I.range_subschemeι,hF,hD,hfin,het⟩
+
+/-- The conclusion includes closedness in the ambient scheme, even over a
+ground field that is not algebraically closed. -/
+theorem HasFiniteEtaleNonsmoothLocus.closed_points {k : Type u} [Field k] {X : Scheme.{u}}
+    {f : X ⟶ Spec (.of k)} [LocallyOfFiniteType f] (h : HasFiniteEtaleNonsmoothLocus f) :
+    ((f.smoothLocus : Set X)ᶜ).Finite ∧ ∀ x ∉ f.smoothLocus, IsClosed ({x} : Set X) := by
+  obtain ⟨D,j,hj,_,hr,hD,hd,_,_⟩ := h
+  refine ⟨hr ▸ Set.finite_range _,?_⟩
+  intro x hx
+  obtain ⟨y,rfl⟩ := hr.symm.subset hx
+  simpa using j.isClosedEmbedding.isClosedMap _ (isClosed_singleton (x := y))
+
+/-- Adjoining one exceptional point at a time to the smooth locus gives
+an open cover. Distinct members intersect in precisely the smooth locus,
+so a modification which is the identity there has canonical overlaps. -/
+theorem HasFiniteEtaleNonsmoothLocus.isolating_cover {k : Type u} [Field k] {X : Scheme.{u}}
+    {f : X ⟶ Spec (.of k)} [LocallyOfFiniteType f] (h : HasFiniteEtaleNonsmoothLocus f) :
+    ∃ U : ((f.smoothLocus : Set X)ᶜ : Set X) → X.Opens,
+      (∀ x, (U x : Set X) = insert x.val (f.smoothLocus : Set X)) ∧
+      f.smoothLocus ⊔ iSup U = ⊤ ∧ ∀ x y, x ≠ y → U x ⊓ U y = f.smoothLocus := by
+  obtain ⟨hfin,hclosed⟩ := h.closed_points
+  have ho (x : X) : IsOpen (insert x (f.smoothLocus : Set X)) := by
+    let rest := (insert x (f.smoothLocus : Set X))ᶜ
+    have small : rest ⊆ (f.smoothLocus : Set X)ᶜ :=
+      fun _ hz hs => hz (Set.mem_insert_of_mem _ hs)
+    have cl : IsClosed (⋃ y ∈ rest, ({y} : Set X)) :=
+      (hfin.subset small).isClosed_biUnion (fun y hy => hclosed y (small hy))
+    rw [Set.biUnion_of_singleton] at cl
+    exact isClosed_compl_iff.mp cl
+  let U : ((f.smoothLocus : Set X)ᶜ : Set X) → X.Opens :=
+    fun x => ⟨_, ho x.val⟩
+  refine ⟨U,fun _ => rfl,eq_top_iff.mpr ?_,?_⟩
+  · intro z _
+    by_cases hz : z ∈ f.smoothLocus
+    · exact Or.inl hz
+    · exact Or.inr (TopologicalSpace.Opens.mem_iSup.mpr ⟨⟨z,hz⟩,Set.mem_insert _ _⟩)
+  · intro x y hne
+    ext z
+    change (z ∈ insert x.val (f.smoothLocus : Set X) ∧
+      z ∈ insert y.val (f.smoothLocus : Set X)) ↔ z ∈ f.smoothLocus
+    simp only [Set.mem_insert_iff]
+    exact ⟨fun ⟨hx,hy⟩ => hx.elim (fun ex => hy.elim
+      (fun ey => False.elim (hne (Subtype.ext (ex.symm.trans ey)))) id) id,
+      fun hz => ⟨Or.inr hz,Or.inr hz⟩⟩
+
+/-- In dimension at most one, normalization already gives a resolution.
+Every point of the normal model has codimension at most one, hence is
+smooth over the perfect ground field. -/
+theorem resolution_of_dimension_le_one {k : Type u} [Field k] [PerfectField k]
+    {X : Scheme.{u}} [IsIntegral X] (s : X ⟶ Spec (.of k)) [LocallyOfFiniteType s]
+    (dim : topologicalKrullDim X ≤ 1) : Scheme.HasResolution s := by
+  obtain ⟨Y,f,hf,hY,hp,normal,dimY,hbir,_⟩ := model_smooth_in_codimension_one s 0
+    (dim.trans (by decide))
+  refine ⟨Y,f,hY,hp,Scheme.Hom.smoothLocus_eq_top_iff.mp ?_,hbir⟩
+  apply eq_top_iff.mpr
+  intro y _
+  have := normal y
+  apply ResolutionLocusDimension.smooth_of_coheight_le_one (f ≫ s) y
+  have bound := dimY.trans dim
+  change Order.krullDim (IrreducibleCloseds Y) ≤ 1 at bound
+  rw [Order.krullDim_eq_of_orderIso (irreducibleSetEquivPoints (α := Y))] at bound
+  exact WithBot.coe_le_coe.mp ((Order.coheight_le_krullDim y).trans bound)
+
+/-- On a normal integral surface of finite type over a perfect field the
+reduced nonsmooth locus is finite étale. Dimension at most two suffices. -/
+theorem normal_surface_nonsmooth {k : Type u} [Field k] [PerfectField k] {X : Scheme.{u}}
+    [IsIntegral X] (f : X ⟶ Spec (.of k)) [LocallyOfFiniteType f] [QuasiCompact f]
+    (normal : ∀ x : X, IsIntegrallyClosed (X.presheaf.stalk x)) (dim : topologicalKrullDim X ≤ 2) :
+    HasFiniteEtaleNonsmoothLocus f :=
+  finite_etale_nonsmooth_of_dim_zero f
+    (ResolutionLocusDimension.nonsmooth_dimension_normal f normal 0 dim)
+
+/-- On the finite proper birational normal model of a threefold the reduced
+nonsmooth locus is at most a curve. Its own nonsmooth points, taken with
+the reduced structure, form a finite étale scheme over the ground field. -/
+theorem threefold_model_with_curve_and_points {k : Type u} [Field k] [PerfectField k]
+    {X : Scheme.{u}} [IsIntegral X] (s : X ⟶ Spec (.of k))
+    [LocallyOfFiniteType s] [QuasiCompact s] (dim : topologicalKrullDim X ≤ 3) :
+    ∃ (Y : Scheme.{u}) (f : Y ⟶ X) (_hf : IsFinite f), IsIntegral Y ∧ IsProper f ∧
+      Scheme.BirationalOver f (𝟙 X) ∧ (∀ y : Y, IsIntegrallyClosed (Y.presheaf.stalk y)) ∧
+      ∃ (C : Scheme.{u}) (i : C ⟶ Y) (_hi : IsClosedImmersion i), IsReduced C ∧
+        Set.range i = ((f ≫ s).smoothLocus : Set Y)ᶜ ∧ topologicalKrullDim C ≤ 1 ∧
+        HasFiniteEtaleNonsmoothLocus (i ≫ f ≫ s) := by
+  obtain ⟨Y,f,hf,hY,hp,normal,_,hbir,dimBad⟩ := model_smooth_in_codimension_one s 1 dim
+  let t := f ≫ s
+  let Z : Closeds Y := ⟨_,t.smoothLocus.isOpen.isClosed_compl⟩
+  let I := Scheme.IdealSheafData.vanishingIdeal Z
+  have hC : IsReduced I.subscheme := ResolutionLocusDimension.vanishing_subscheme_reduced Z
+  refine ⟨Y,f,hf,hY,hp,hbir,normal,I.subscheme,I.subschemeι,inferInstance,hC,
+    I.range_subschemeι,dimBad,finite_etale_nonsmooth_of_dim_zero _ ?_⟩
+  exact ResolutionLocusDimension.nonsmooth_dimension_reduced (I.subschemeι ≫ t) 0 dimBad
+
+#print axioms finite_etale_of_dimension_zero
+#print axioms HasFiniteEtaleNonsmoothLocus.isolating_cover
+#print axioms HasFiniteEtaleNonsmoothLocus.closed_points
+#print axioms resolution_of_dimension_le_one
+#print axioms normal_surface_nonsmooth
+#print axioms threefold_model_with_curve_and_points
 
 #print axioms resolution_of_normal_models
 #print axioms dimension_le_of_locallyQuasiFinite
