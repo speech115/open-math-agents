@@ -451,4 +451,358 @@ theorem cone_three_chromatic (F : SimpleGraph (Fin (n+1)))
   exact complete_four
 
 #print axioms cone_three_chromatic
+
+private def rowPair (row : Fin n → ℕ) (e : Sym2 (Fin n) → ℕ) :
+    Fin (n+1) → Fin (n+1) → ℕ :=
+  Fin.cases (Fin.cases 3 row) (fun i => Fin.cases (row i) (fun j => e s(i,j)))
+
+private def rowEdges (row : Fin n → ℕ) (e : Sym2 (Fin n) → ℕ) : Sym2 (Fin (n+1)) → ℕ :=
+  Sym2.lift ⟨rowPair row e, by
+    intro x y
+    cases x using Fin.cases <;> cases y using Fin.cases <;> simp [rowPair, Sym2.eq_swap]⟩
+
+private theorem row_bounds (row : Fin n → ℕ) (e : Sym2 (Fin n) → ℕ)
+    (hr : ∀ i, row i ∈ Finset.Icc 1 3) (he : ∀ t, e t ∈ Finset.Icc 1 3) :
+    ∀ t, rowEdges row e t ∈ Finset.Icc 1 3 := by
+  intro t
+  induction t using Sym2.inductionOn with
+  | _ x y =>
+    cases x using Fin.cases <;> cases y using Fin.cases <;>
+      simp only [rowEdges, Sym2.lift_mk, rowPair, Fin.cases_zero, Fin.cases_succ] <;>
+      first | apply he | apply hr | decide
+
+private theorem row_scores (F : SimpleGraph (Fin (n+1))) (apex : F.IsUniversal 0)
+    (core : ∀ i j : Fin n, F.Adj i.succ j.succ ↔ G.Adj i j)
+    (row : Fin n → ℕ) (e : Sym2 (Fin n) → ℕ) :
+    phi F (fun _ => 3) (rowEdges row e) 0 = 3 + ∑ i, (row i + 3) ∧
+    ∀ i : Fin n, phi F (fun _ => 3) (rowEdges row e) i.succ =
+      phi G (fun _ => 3) e i + (row i + 3) := by
+  have ha (i : Fin n) : F.Adj 0 i.succ := apex (Fin.succ_ne_zero i).symm
+  constructor
+  · unfold phi
+    simp only [Finset.sum_filter]
+    rw [Fin.sum_univ_succ]
+    simp [ha, rowEdges, rowPair]
+  · intro i
+    unfold phi
+    simp only [Finset.sum_filter]
+    rw [Fin.sum_univ_succ]
+    simp [rowEdges, rowPair, (ha i).symm, core, add_left_comm, add_assoc, add_comm]
+
+/-- The two universal vertices have distinct scores, both zero modulo three.
+The lighter row loses three units spread over two spokes. -/
+theorem double_cone_noncomplete (B : SimpleGraph (Fin (n+1))) (F : SimpleGraph (Fin (n+2)))
+    (base : ∀ i j : Fin n, B.Adj i.succ j.succ ↔ G.Adj i j)
+    (outer : ∀ i j : Fin (n+1), F.Adj i.succ j.succ ↔ B.Adj i j)
+    (btip : B.IsUniversal 0) (ftip : F.IsUniversal 0)
+    (connected : G.Connected) (nonbip : ¬ G.Colorable 2) (colorable : G.Colorable 3)
+    {p q : Fin n} (pq : p ≠ q) (missing : ¬ G.Adj p q) :
+    ∃ fe : Sym2 (Fin (n+2)) → ℕ, (∀ t, fe t ∈ Finset.Icc 1 3) ∧
+      ∀ x y, F.Adj x y → phi F (fun _ => 3) fe x ≠ phi F (fun _ => 3) fe y := by
+  obtain ⟨c⟩ := colorable
+  let col : Fin n → ZMod 3 := fun i => c i
+  let row (i : Fin n) : ℕ := if i = p then 1 else if i = q then 2 else 3
+  have rb (i) : row i ∈ Finset.Icc 1 3 := by
+    dsimp [row]; split <;> first | decide | split <;> decide
+  let w (i) := col i - col p
+  obtain ⟨e,he⟩ := prescribe_nonbipartite G connected nonbip (fun i => w i - row i)
+  let ec (t) := label (e t)
+  let eb := rowEdges row ec
+  let ef := rowEdges (fun _ => 3) eb
+  have bb := row_bounds row ec rb (fun _ => label_bounds _)
+  have fb := row_bounds (fun _ => 3) eb (fun _ => by decide) bb
+  obtain ⟨b0,bs⟩ := row_scores G B btip base row ec
+  obtain ⟨f0,fs⟩ := row_scores B F ftip outer (fun _ => 3) eb
+  let score := phi F (fun _ => 3) ef
+  have big : score 0 = 9 + 6*n := by
+    change phi F _ _ _ = _
+    rw [f0]
+    simp [Nat.add_mul, Nat.mul_comm]
+    omega
+  have rowloss (i) : row i + 3 + ((if i=p then 2 else 0) + (if i=q then 1 else 0)) = 6 := by
+    by_cases hp : i = p <;> by_cases hq : i = q <;> simp_all [row]
+  have sums := Finset.sum_congr (s₁ := Finset.univ) rfl (fun i _ => rowloss i)
+  simp only [Finset.sum_add_distrib, Finset.sum_ite_eq', Finset.mem_univ, if_true,
+    Finset.sum_const, Finset.card_univ, Fintype.card_fin, smul_eq_mul] at sums
+  have small : score (0 : Fin (n+1)).succ = 6 + 6*n := by
+    change phi F _ _ _ = _
+    rw [fs, show phi B (fun _ => 3) eb 0 = _ from b0]
+    simp only [Finset.sum_add_distrib, Finset.sum_const, Finset.card_univ, Fintype.card_fin, smul_eq_mul]
+    omega
+  have old (i : Fin n) : score i.succ.succ = phi G (fun _ => 3) ec i + (row i + 3) + 6 := by
+    change phi F _ _ _ = _
+    rw [fs, show phi B (fun _ => 3) eb i.succ = _ from bs i]
+  have three : (3 : ZMod 3) = 0 := ZMod.natCast_self 3
+  have six : (6 : ZMod 3) = 0 := by decide
+  have res (i : Fin n) : (score i.succ.succ : ZMod 3) = w i := by
+    rw [old]
+    simp [phi, ec, cast_label, three, six, he]
+  have proper {i j} (h : G.Adj i j) : w i ≠ w j :=
+    fun eq => c.valid h (sub_left_inj.mp eq)
+  have below (i) (hz : w i = 0) : score i.succ.succ < 6 + 6*n := by
+    have nu : ¬ G.IsUniversal i := by
+      intro all
+      have ip : i ≠ p := by rintro rfl; exact missing (all pq)
+      exact proper (all ip) (by simpa [w] using hz)
+    have deg := (G.degree_lt_card_sub_one i).mpr nu
+    simp only [Fintype.card_fin] at deg
+    have bound : phi G (fun _ => 3) ec i ≤ 3 + 6 * G.degree i := by
+      unfold phi
+      rw [← G.neighborFinset_eq_filter]
+      apply Nat.add_le_add_left
+      calc
+        _ ≤ ∑ _j ∈ G.neighborFinset i, (6 : ℕ) := by
+          apply Finset.sum_le_sum
+          intro j _
+          have := (Finset.mem_Icc.mp (label_bounds (e s(i,j)))).2
+          change label (e s(i,j)) + 3 ≤ 6
+          omega
+        _ = _ := by simp [Nat.mul_comm]
+    have r := (Finset.mem_Icc.mp (rb i)).2
+    rw [old]
+    omega
+  have apart (i : Fin n) (v : Fin (n+2)) (hv : score v = 9+6*n ∨ score v = 6+6*n) :
+      score v ≠ score i.succ.succ := by
+    intro eq
+    have hz : w i = 0 := by
+      rw [← res, ← eq]
+      rcases hv with h|h <;> rw [h] <;> simp [six, show (9 : ZMod 3) = 0 by decide]
+    have lt := below i hz
+    omega
+  have tips : score 0 ≠ score (0 : Fin (n+1)).succ := by omega
+  refine ⟨ef,fb,?_⟩
+  intro x y h
+  change score x ≠ score y
+  cases x using Fin.cases <;> cases y using Fin.cases
+  · exact (h.ne rfl).elim
+  · rename_i j
+    cases j using Fin.cases
+    · exact tips
+    · exact apart _ _ (.inl big)
+  · rename_i i
+    cases i using Fin.cases
+    · exact tips.symm
+    · exact (apart _ _ (.inl big)).symm
+  · rename_i i j
+    cases i using Fin.cases <;> cases j using Fin.cases
+    · exact (h.ne rfl).elim
+    · exact apart _ _ (.inr small)
+    · exact (apart _ _ (.inr small)).symm
+    · intro eq
+      exact proper ((base _ _).mp ((outer _ _).mp h))
+        ((res _).symm.trans ((congrArg (fun z : ℕ => (z : ZMod 3)) eq).trans (res _)))
+
+#print axioms double_cone_noncomplete
+
+private def fiveWeight : Sym2 (Fin 5) → ℕ := Sym2.lift
+  ⟨fun i j => 1 + (if 3 ≤ i.val+j.val then 1 else 0) + (if 5 ≤ i.val+j.val then 1 else 0),
+   fun i j => by simp [Nat.add_comm i.val j.val]⟩
+
+private theorem complete_five :
+    ∃ fe : Sym2 (Fin 5) → ℕ, (∀ t, fe t ∈ Finset.Icc 1 3) ∧
+      ∀ x y, (⊤ : SimpleGraph (Fin 5)).Adj x y →
+        phi ⊤ (fun _ => 3) fe x ≠ phi ⊤ (fun _ => 3) fe y := by
+  refine ⟨fiveWeight, ?_, ?_⟩
+  · intro t
+    induction t using Sym2.inductionOn with
+    | _ i j =>
+      simp only [fiveWeight, Sym2.lift_mk, Finset.mem_Icc]
+      split <;> split <;> decide
+  · let s (x : Fin 5) := 21 + x.val + (if x = 0 then 0 else 1)
+    have score (x : Fin 5) : phi ⊤ (fun _ => 3) fiveWeight x = s x := by
+      unfold phi
+      rw [Finset.sum_filter]
+      simp only [SimpleGraph.top_adj, fiveWeight, Sym2.lift_mk]
+      fin_cases x <;> decide
+    have inj : Function.Injective s := by decide
+    intro x y adj eq
+    exact adj.ne (inj ((score x).symm.trans (eq.trans (score y))))
+
+private theorem top_cone (F : SimpleGraph (Fin (n+1)))
+    (core : ∀ i j : Fin n, F.Adj i.succ j.succ ↔ G.Adj i j)
+    (apex : F.IsUniversal 0) (full : ∀ {i j}, i ≠ j → G.Adj i j) : F = ⊤ := by
+  ext x y
+  change F.Adj x y ↔ x ≠ y
+  refine ⟨fun h => h.ne, ?_⟩
+  intro ne
+  cases x using Fin.cases <;> cases y using Fin.cases
+  · exact (ne rfl).elim
+  · exact apex ne
+  · exact (apex ne.symm).symm
+  · exact (core _ _).mpr (full fun e => ne (congrArg Fin.succ e))
+
+theorem double_cone_three_chromatic (B : SimpleGraph (Fin (n+1))) (F : SimpleGraph (Fin (n+2)))
+    (base : ∀ i j : Fin n, B.Adj i.succ j.succ ↔ G.Adj i j)
+    (outer : ∀ i j : Fin (n+1), F.Adj i.succ j.succ ↔ B.Adj i j)
+    (btip : B.IsUniversal 0) (ftip : F.IsUniversal 0)
+    (connected : G.Connected) (nonbip : ¬ G.Colorable 2) (colorable : G.Colorable 3) :
+    ∃ fe : Sym2 (Fin (n+2)) → ℕ, (∀ t, fe t ∈ Finset.Icc 1 3) ∧
+      ∀ x y, F.Adj x y → phi F (fun _ => 3) fe x ≠ phi F (fun _ => 3) fe y := by
+  by_cases missing : ∃ p q, p ≠ q ∧ ¬ G.Adj p q
+  · obtain ⟨p,q,hpq,h⟩ := missing
+    exact double_cone_noncomplete G B F base outer btip ftip connected nonbip colorable hpq h
+  have full {i j} (ij : i ≠ j) : G.Adj i j := by
+    by_contra h
+    exact missing ⟨i,j,ij,h⟩
+  obtain ⟨c⟩ := colorable
+  have inj : Function.Injective c := fun i j e => by
+    by_contra h
+    exact c.valid (full h) e
+  have hi := Fintype.card_le_of_injective _ inj
+  simp only [Fintype.card_fin] at hi
+  have ncol : G.Colorable n := by simpa using G.colorable_of_fintype
+  have lo : ¬ n ≤ 2 := fun h => nonbip (ncol.mono h)
+  have size : n = 3 := by omega
+  subst n
+  have tb := top_cone G B base btip @full
+  subst B
+  have tf := top_cone ⊤ F outer ftip (fun h => h)
+  subst F
+  exact complete_five
+
+#print axioms double_cone_three_chromatic
+
+/-- The lower bound on the old scores reproduces itself after adjoining two
+universal vertices. Old scores all increase by ten. -/
+theorem iterated_pair_step (B : SimpleGraph (Fin (n+1))) (F : SimpleGraph (Fin (n+2)))
+    (base : ∀ i j : Fin n, B.Adj i.succ j.succ ↔ G.Adj i j)
+    (outer : ∀ i j : Fin (n+1), F.Adj i.succ j.succ ↔ B.Adj i j)
+    (btip : B.IsUniversal 0) (ftip : F.IsUniversal 0) (positive : 0 < n)
+    (e : Sym2 (Fin n) → ℕ) (bounds : ∀ t, e t ∈ Finset.Icc 1 3)
+    (proper : ∀ i j, G.Adj i j → phi G (fun _ => 3) e i ≠ phi G (fun _ => 3) e j)
+    (floor : ∀ i, 4*n ≤ phi G (fun _ => 3) e i + 1) :
+    ∃ fe : Sym2 (Fin (n+2)) → ℕ, (∀ t, fe t ∈ Finset.Icc 1 3) ∧
+      (∀ x y, F.Adj x y → phi F (fun _ => 3) fe x ≠ phi F (fun _ => 3) fe y) ∧
+      ∀ x, 4*(n+2) ≤ phi F (fun _ => 3) fe x := by
+  let eb := rowEdges (fun _ => 1) e
+  let r : Fin (n+1) → ℕ := Fin.cases 2 (fun _ => 3)
+  let ef := rowEdges r eb
+  have bb := row_bounds (fun _ => 1) e (fun _ => by decide) bounds
+  have rb (i) : r i ∈ Finset.Icc 1 3 := by cases i using Fin.cases <;> simp [r]
+  obtain ⟨b0,bs⟩ := row_scores G B btip base (fun _ => 1) e
+  obtain ⟨f0,fs⟩ := row_scores B F ftip outer r eb
+  let score := phi F (fun _ => 3) ef
+  have high : score 0 = 6*n+8 := by
+    change phi F _ _ _ = _
+    rw [f0, Fin.sum_univ_succ]
+    simp [r, Nat.mul_comm]
+    omega
+  have low : score (0 : Fin (n+1)).succ = 4*n+8 := by
+    change phi F _ _ _ = _
+    rw [fs, show phi B (fun _ => 3) eb 0 = _ from b0]
+    simp [r, Nat.mul_comm]
+    omega
+  have old (i : Fin n) : score i.succ.succ = phi G (fun _ => 3) e i + 10 := by
+    change phi F _ _ _ = _
+    rw [fs, show phi B (fun _ => 3) eb i.succ = _ from bs i]
+    simp [r, Nat.add_assoc]
+  have sep (i : Fin n) : 4*n+8 < score i.succ.succ ∧ score i.succ.succ < 6*n+8 := by
+    have hi : phi G (fun _ => 3) e i ≤ 3 + 6*G.degree i := by
+      unfold phi
+      rw [← G.neighborFinset_eq_filter]
+      apply Nat.add_le_add_left
+      calc
+        _ ≤ ∑ _j ∈ G.neighborFinset i, (6 : ℕ) := by
+          apply Finset.sum_le_sum
+          intro j _
+          have h := (Finset.mem_Icc.mp (bounds s(i,j))).2
+          change e s(i,j) + 3 ≤ 6
+          omega
+        _ = _ := by simp [Nat.mul_comm]
+    have d := G.degree_lt_card_verts i
+    simp only [Fintype.card_fin] at d
+    have l := floor i
+    rw [old]
+    omega
+  refine ⟨ef, row_bounds r eb rb bb, ?_, ?_⟩
+  · intro x y h
+    change score x ≠ score y
+    cases x using Fin.cases <;> cases y using Fin.cases
+    · exact (h.ne rfl).elim
+    · rename_i j
+      cases j using Fin.cases with
+      | zero => omega
+      | succ j => have := sep j; omega
+    · rename_i i
+      cases i using Fin.cases with
+      | zero => omega
+      | succ i => have := sep i; omega
+    · rename_i i j
+      cases i using Fin.cases <;> cases j using Fin.cases
+      · exact (h.ne rfl).elim
+      · rename_i j; have := sep j; omega
+      · rename_i i; have := sep i; omega
+      · rw [old, old]
+        exact fun eq => proper _ _ ((base _ _).mp ((outer _ _).mp h)) (Nat.add_right_cancel eq)
+  · intro x
+    change 4*(n+2) ≤ score x
+    cases x using Fin.cases with
+    | zero => omega
+    | succ i =>
+      cases i using Fin.cases with
+      | zero => omega
+      | succ i => have := sep i; omega
+
+#print axioms iterated_pair_step
+private def pathCliqueWeight (i j : Fin n) : ℕ :=
+  if max i.val j.val < 4 then (if min i.val j.val = 2 then 2 else 1)
+  else if min i.val j.val < 4 then 3
+  else 1 + (if n+2 ≤ i.val+j.val then 1 else 0) + (if n+4 ≤ i.val+j.val then 1 else 0)
+
+private def pathCliqueScore (i : Fin n) : ℕ :=
+  3 + ∑ j : Fin n, if i ≠ j ∧ (4 ≤ max i.val j.val ∨ max i.val j.val = min i.val j.val + 1)
+    then pathCliqueWeight i j + 3 else 0
+
+/-- Two initial cases for iteration, the joins of a four-vertex path with K4 or K5. -/
+theorem path_clique_seed (size : n = 8 ∨ n = 9)
+    (edges : ∀ i j, G.Adj i j ↔ i ≠ j ∧
+      (4 ≤ max i.val j.val ∨ max i.val j.val = min i.val j.val + 1)) :
+    ∃ fe : Sym2 (Fin n) → ℕ, (∀ t, fe t ∈ Finset.Icc 1 3) ∧
+      (∀ x y, G.Adj x y → phi G (fun _ => 3) fe x ≠ phi G (fun _ => 3) fe y) ∧
+      ∀ x, 4*n ≤ phi G (fun _ => 3) fe x + 1 := by
+  let e : Sym2 (Fin n) → ℕ := Sym2.lift ⟨pathCliqueWeight,
+    fun i j => by simp [pathCliqueWeight, min_comm i.val j.val, max_comm i.val j.val,
+      Nat.add_comm i.val j.val]⟩
+  have score (i) : phi G (fun _ => 3) e i = pathCliqueScore i := by
+    simp [phi, Finset.sum_filter, edges, e, pathCliqueScore]
+  have data : Function.Injective (@pathCliqueScore n) ∧
+      ∀ x : Fin n, 4*n ≤ pathCliqueScore x + 1 := by
+    rcases size with rfl | rfl <;> decide
+  refine ⟨e, ?_, ?_, ?_⟩
+  · intro t
+    induction t using Sym2.inductionOn with
+    | _ i j =>
+      simp only [e, Sym2.lift_mk, pathCliqueWeight, Finset.mem_Icc]
+      repeat' split
+      all_goals decide
+  · intro x y h eq
+    exact h.ne (data.1 ((score x).symm.trans (eq.trans (score y))))
+  · intro x
+    rw [score]
+    exact data.2 x
+
+#print axioms path_clique_seed
+
+/-- Starting from either path-clique seed, any even number of further universal
+vertices may be adjoined. The two seeds cover every clique size at least four. -/
+theorem path_clique_family (graphs : (k : ℕ) → SimpleGraph (Fin (n+k)))
+    (size : n = 8 ∨ n = 9)
+    (seed : ∀ i j, (graphs 0).Adj i j ↔ i ≠ j ∧
+      (4 ≤ max i.val j.val ∨ max i.val j.val = min i.val j.val + 1))
+    (core : ∀ k (i j : Fin (n+k)), (graphs (k+1)).Adj i.succ j.succ ↔ (graphs k).Adj i j)
+    (tip : ∀ k, (graphs (k+1)).IsUniversal 0) (k : ℕ) (even : k % 2 = 0) :
+    ∃ fe : Sym2 (Fin (n+k)) → ℕ, (∀ t, fe t ∈ Finset.Icc 1 3) ∧
+      (∀ x y, (graphs k).Adj x y →
+        phi (graphs k) (fun _ => 3) fe x ≠ phi (graphs k) (fun _ => 3) fe y) ∧
+      ∀ x, 4*(n+k) ≤ phi (graphs k) (fun _ => 3) fe x + 1 := by
+  induction k using Nat.twoStepInduction with
+  | zero => exact path_clique_seed (graphs 0) size seed
+  | one => omega
+  | more k ih _ =>
+    obtain ⟨e,hb,hp,hf⟩ := ih (by omega)
+    obtain ⟨f,fb,fp,ff⟩ := iterated_pair_step (graphs k) (graphs (k+1)) (graphs (k+2))
+      (core k) (core (k+1)) (tip k) (tip (k+1)) (by omega) e hb hp hf
+    exact ⟨f,fb,fp,fun x => Nat.le_succ_of_le (ff x)⟩
+
+#print axioms path_clique_family
 end NeighborSumThree
