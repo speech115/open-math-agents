@@ -1996,16 +1996,15 @@ private theorem cover_colorable (R P Q : Finset V) (parts : P ∪ Q = R)
   · simp [hx,hy] at same
   · exact qi _ ((cover x).resolve_left hx) _ ((cover y).resolve_left hy) edge
 
-/-- The unmatched vertex z has a unique neighbor on side P. With at most one further
-missing pair outside its row, adding z to P gives one internal
-edge. A neighbor of the root that sees Q can see at most one vertex in
-the enlarged P, since the only two candidates are adjacent. -/
-private theorem single_defect_cut (ht : G.CliqueFree 3) (v z : V) (dv : G.degree v = 11)
+/-- With one neighbor of z on side P, the cut works if each other row
+of missing pairs has width at most one. -/
+private theorem single_defect_rows (ht : G.CliqueFree 3) (v z : V) (dv : G.degree v = 11)
     (P Q : Finset V) (parts : insert z (P ∪ Q) = (G.neighborFinset v)ᶜ.erase v)
     (fresh : z ∉ P ∪ Q) (dis : Disjoint P Q)
     (pi : ∀ x ∈ P, ∀ y ∈ P, ¬ G.Adj x y) (qi : ∀ x ∈ Q, ∀ y ∈ Q, ¬ G.Adj x y)
     (one : (G.neighborFinset z ∩ P).card = 1)
-    (few : (holes G P Q).card ≤ (G.neighborFinset z ∩ Q).card + 1) :
+    (rows : ∀ p ∈ P, p ∉ G.neighborFinset z ∩ P → ∀ S : Finset V,
+      {p} ×ˢ S ⊆ (holes G P Q) \ ((G.neighborFinset z ∩ P) ×ˢ (G.neighborFinset z ∩ Q)) → S.card ≤ 1) :
     ∃ c, loss G c ≤ 34 := by
   classical
   obtain ⟨a,ha⟩ := card_eq_one.mp one
@@ -2026,11 +2025,6 @@ private theorem single_defect_cut (ht : G.CliqueFree 3) (v z : V) (dv : G.degree
     let A := G.neighborFinset z ∩ P
     let B := G.neighborFinset z ∩ Q
     let F := holes G P Q \ (A ×ˢ B)
-    have hsub : A ×ˢ B ⊆ holes G P Q := attachment_holes G ht P Q z
-    have lim : F.card ≤ 1 := by
-      dsimp only [F]; rw [card_sdiff_of_subset hsub,card_product,show A.card=1 from one,one_mul]
-      change (holes G P Q).card ≤ B.card + 1 at few
-      omega
     have only {p} (xp : G.Adj x p) (hp : p ∈ P) : p = a := by
       by_contra neq
       have sub : {p} ×ˢ (G.neighborFinset x ∩ Q) ⊆ F := by
@@ -2042,9 +2036,8 @@ private theorem single_defect_cut (ht : G.CliqueFree 3) (v z : V) (dv : G.degree
         intro bad
         have hit' : _ ∈ G.neighborFinset z ∩ P := (mem_product.mp bad).1
         rw [ha] at hit'; exact neq (mem_singleton.mp hit')
-      have h := (card_le_card sub).trans lim
-      simp only [card_product,card_singleton,one_mul] at h
-      omega
+      have out : p ∉ G.neighborFinset z ∩ P := by simpa [ha] using neq
+      exact small (rows p hp out _ sub)
     left
     by_cases xz : G.Adj x z
     · have sub : G.neighborFinset x ∩ insert z P ⊆ {z} := by
@@ -2065,14 +2058,31 @@ private theorem single_defect_cut (ht : G.CliqueFree 3) (v z : V) (dv : G.degree
   have even := loss_twice G c
   exact ⟨c,by omega⟩
 
-/-- When the four missing pairs are exactly a two-by-two rectangle, compare
+private theorem single_defect_cut (ht : G.CliqueFree 3) (v z : V) (dv : G.degree v = 11)
+    (P Q : Finset V) (parts : insert z (P ∪ Q) = (G.neighborFinset v)ᶜ.erase v)
+    (fresh : z ∉ P ∪ Q) (dis : Disjoint P Q)
+    (pi : ∀ x ∈ P, ∀ y ∈ P, ¬ G.Adj x y) (qi : ∀ x ∈ Q, ∀ y ∈ Q, ¬ G.Adj x y)
+    (one : (G.neighborFinset z ∩ P).card = 1)
+    (few : (holes G P Q).card ≤ (G.neighborFinset z ∩ Q).card + 1) :
+    ∃ c, loss G c ≤ 34 := by
+  classical
+  apply single_defect_rows G ht v z dv P Q parts fresh dis pi qi one
+  intro p _ _ S sub
+  have bound := card_le_card sub
+  rw [card_product,card_singleton,one_mul,
+    card_sdiff_of_subset (attachment_holes G ht P Q z),card_product,one,one_mul] at bound
+  omega
+
+/-- When the missing pairs form a rectangle with two rows, compare
 two extensions. The first puts z with P. The second puts z with Q outside B. -/
 private theorem rectangle_defect_cut (ht : G.CliqueFree 3) (v z : V) (dv : G.degree v = 11)
     (P Q : Finset V) (parts : insert z (P ∪ Q) = (G.neighborFinset v)ᶜ.erase v)
     (fresh : z ∉ P ∪ Q) (dis : Disjoint P Q)
     (pi : ∀ x ∈ P, ∀ y ∈ P, ¬ G.Adj x y) (qi : ∀ x ∈ Q, ∀ y ∈ Q, ¬ G.Adj x y)
-    (p5 : P.card ≤ 5) (q4 : Q.card ≤ 4) (a2 : (G.neighborFinset z ∩ P).card = 2)
-    (b2 : (G.neighborFinset z ∩ Q).card = 2) (few : (holes G P Q).card ≤ 4) :
+    (a2 : (G.neighborFinset z ∩ P).card = 2)
+    (width : Q.card ≤ (G.neighborFinset z ∩ Q).card + 2)
+    (cross : (G.neighborFinset z ∩ Q).card * (P.card - 2) ≤ 10)
+    (few : (holes G P Q).card ≤ 2 * (G.neighborFinset z ∩ Q).card) :
     ∃ c, loss G c ≤ 34 := by
   classical
   let A := G.neighborFinset z ∩ P
@@ -2081,15 +2091,16 @@ private theorem rectangle_defect_cut (ht : G.CliqueFree 3) (v z : V) (dv : G.deg
   have sa : A ⊆ P := inter_subset_right
   have sb : B ⊆ Q := inter_subset_right
   change A.card = 2 at a2
-  change B.card = 2 at b2
-  have e2 : E.card ≤ 2 := by dsimp [E]; rw [card_sdiff_of_subset sb,b2]; omega
+  change Q.card ≤ B.card + 2 at width
+  change B.card * (P.card - 2) ≤ 10 at cross
+  have e2 : E.card ≤ 2 := by dsimp [E]; rw [card_sdiff_of_subset sb]; omega
   have se : E ⊆ Q := sdiff_subset
   have zp : z ∉ P := fun h => fresh (mem_union_left _ h)
   have zq : z ∉ Q := fun h => fresh (mem_union_right _ h)
   have zpb : z ∉ P ∪ B := by
     intro h; exact (mem_union.mp h).elim zp (fun hb => zq (sb hb))
   have eqH : A ×ˢ B = holes G P Q := eq_of_subset_of_card_le (attachment_holes G ht P Q z)
-    (by rw [card_product,a2,b2]; omega)
+    (by rw [card_product,a2]; exact few)
   have split : insert z E ∪ (P ∪ B) = (G.neighborFinset v)ᶜ.erase v := by
     rw [← parts]; simp only [insert_union]
     congr 1
@@ -2113,11 +2124,18 @@ private theorem rectangle_defect_cut (ht : G.CliqueFree 3) (v z : V) (dv : G.deg
   have core : rect G (P ∪ B) (P ∪ B) ≤ 20 := by
     rw [rect_partition G P B (dis.mono_right sb) (rect_independent G P pi)
       (rect_independent G B (fun i hi j hj => qi i (sb hi) j (sb hj)))]
-    have row (p : V) : ∑ q ∈ B, arc G p q ≤ 2 := by
-      rw [arc_on,← b2]; exact card_le_card inter_subset_right
-    have h := sum_le_sum (s := P) (fun p _ => row p)
-    simp only [sum_const,Nat.nsmul_eq_mul] at h
-    change rect G P B ≤ _ at h
+    have row (q) (hq : q ∈ B) : ∑ p ∈ P, arc G q p ≤ P.card-A.card := by
+      rw [arc_on,← card_sdiff_of_subset sa]
+      apply card_le_card; intro p hp
+      apply mem_sdiff.mpr
+      refine ⟨(mem_inter.mp hp).2,fun ha => ?_⟩
+      have absent := eqH.subset (show (p,q) ∈ A ×ˢ B from mem_product.mpr ⟨ha,hq⟩)
+      exact (mem_filter.mp absent).2 ((G.mem_neighborFinset q p).mp (mem_inter.mp hp).1).symm
+    have sumBound := sum_le_sum (s := B) row
+    simp only [sum_const,Nat.nsmul_eq_mul] at sumBound
+    change rect G B P ≤ _ at sumBound
+    rw [rect_symm G P B]
+    rw [a2] at sumBound
     omega
   have point (x : V) : splitTerm G (insert z P) Q true x +
       splitTerm G (insert z E) (P ∪ B) true x ≤ 2 := by
@@ -2475,32 +2493,19 @@ private theorem balanced_nine (p q : ℕ) (hs : p+q=9) (hp : 20 ≤ p*q) :
   have h : p ≤ 9 := by omega
   interval_cases p <;> simp_all <;> omega
 
-/-- Every triangle-free graph of order 22 with a vertex of degree 11
-whose ten-vertex residual has at least 20 edges has a cut losing at most 17 edges. -/
-theorem degree_eleven_residual_ge_twenty (ht : G.CliqueFree 3) (hn : Fintype.card V = 22)
-    (v : V) (dv : G.degree v = 11) :
-    let R := (G.neighborFinset v)ᶜ.erase v
-    20 ≤ (G.comap (Subtype.val : R → V)).edgeFinset.card → ∃ c, loss G c ≤ 34 := by
+private theorem nine_vertex_split (ht : G.CliqueFree 3) (R : Finset V) (sz : R.card = 10)
+    (highPair : let H := G.comap (Subtype.val : R → V)
+      ∃ a b : R, H.Adj a b ∧ 9 ≤ H.degree a + H.degree b) :
+    (G.comap (Subtype.val : R → V)).Colorable 2 ∨
+    ∃ (z : V) (P Q : Finset V), insert z (P ∪ Q) = R ∧ z ∉ P ∪ Q ∧ Disjoint P Q ∧
+      (∀ x ∈ P, ∀ y ∈ P, ¬ G.Adj x y) ∧ (∀ x ∈ Q, ∀ y ∈ Q, ¬ G.Adj x y) ∧
+      0 < (G.neighborFinset z ∩ P).card ∧ 0 < (G.neighborFinset z ∩ Q).card ∧
+      P.card + Q.card = 9 ∧
+      rect G R R = 2 * (rect G P Q + (G.neighborFinset z ∩ P).card + (G.neighborFinset z ∩ Q).card) := by
   classical
-  intro R he
-  have sz : R.card = 10 := by
-    change ((G.neighborFinset v)ᶜ.erase v).card = 10
-    rw [card_erase_of_mem (by simp),card_compl,hn,G.card_neighborFinset_eq_degree,dv]
-  have bip (S T : Finset V) (cover : S ∪ T = R)
-      (si : ∀ x ∈ S, ∀ y ∈ S, ¬ G.Adj x y) (ti : ∀ x ∈ T, ∀ y ∈ T, ¬ G.Adj x y) :
-      ∃ c, loss G c ≤ 34 := by
-    obtain ⟨c,h⟩ := degree_eleven_bipartite_ge_twenty G ht hn v dv he (cover_colorable G R S T cover si ti)
-    exact ⟨c,by omega⟩
-  let H := G.comap (Subtype.val : R → V)
-  change 20 ≤ H.edgeFinset.card at he
-  by_cases highPair : ∃ a b : R, H.Adj a b ∧ 9 ≤ H.degree a + H.degree b
-  swap
-  · push Not at highPair
-    exact degree_eleven_regular_residual G ht hn v dv
-      (twenty_regular_of_no_pair H (by simpa using sz) he highPair).2
   obtain ⟨P,Q,sub,many,dis,pi,qi⟩ := cover_of_pair G R ht highPair
   by_cases full : P ∪ Q = R
-  · exact bip P Q full pi qi
+  · exact Or.inl (cover_colorable G R P Q full pi qi)
   have less := card_lt_card (Finset.ssubset_iff_subset_ne.mpr ⟨sub,full⟩)
   have size9 : (P ∪ Q).card = 9 := by omega
   have diff : (R \ (P ∪ Q)).card = 1 := by rw [card_sdiff_of_subset sub,sz,size9]
@@ -2525,11 +2530,9 @@ theorem degree_eleven_residual_ge_twenty (ht : G.CliqueFree 3) (hn : Fintype.car
     · exact no l edge.symm
     · exact si x l y r edge
   by_cases a0 : A.card = 0
-  · exact bip (insert z P) Q (by simpa using parts) (extend_empty P pi a0) qi
+  · exact Or.inl (cover_colorable G R (insert z P) Q (by simpa using parts) (extend_empty P pi a0) qi)
   by_cases b0 : B.card = 0
-  · exact bip (insert z Q) P (by simpa [union_comm Q P] using parts) (extend_empty Q qi b0) pi
-  have total : 40 ≤ rect G R R := by
-    rw [induced_rect]; change 40 ≤ 2 * H.edgeFinset.card; omega
+  · exact Or.inl (cover_colorable G R (insert z Q) P (by simpa [union_comm Q P] using parts) (extend_empty Q qi b0) pi)
   have decomp := rect_union_square G {z} (P ∪ Q) (disjoint_singleton_left.mpr fresh)
   have row : rect G {z} (P ∪ Q) = A.card + B.card := by
     simp [rect,sum_union dis,arc_on,A,B]
@@ -2537,10 +2540,41 @@ theorem degree_eleven_residual_ge_twenty (ht : G.CliqueFree 3) (hn : Fintype.car
       row,show rect G {z} {z} = 0 by simp [rect,arc]] at decomp
   have cardSum := card_union_of_disjoint dis
   rw [size9] at cardSum
+  exact Or.inr ⟨z,P,Q,parts,fresh,dis,pi,qi,Nat.pos_of_ne_zero a0,Nat.pos_of_ne_zero b0,cardSum.symm,by change rect G R R = 2*(rect G P Q + A.card + B.card); omega⟩
+
+/-- Every triangle-free graph of order 22 with a vertex of degree 11
+whose ten-vertex residual has at least 20 edges has a cut losing at most 17 edges. -/
+theorem degree_eleven_residual_ge_twenty (ht : G.CliqueFree 3) (hn : Fintype.card V = 22)
+    (v : V) (dv : G.degree v = 11) :
+    let R := (G.neighborFinset v)ᶜ.erase v
+    20 ≤ (G.comap (Subtype.val : R → V)).edgeFinset.card → ∃ c, loss G c ≤ 34 := by
+  classical
+  intro R he
+  have sz : R.card = 10 := by
+    change ((G.neighborFinset v)ᶜ.erase v).card = 10
+    rw [card_erase_of_mem (by simp),card_compl,hn,G.card_neighborFinset_eq_degree,dv]
+  let H := G.comap (Subtype.val : R → V)
+  change 20 ≤ H.edgeFinset.card at he
+  by_cases highPair : ∃ a b : R, H.Adj a b ∧ 9 ≤ H.degree a + H.degree b
+  swap
+  · push Not at highPair
+    exact degree_eleven_regular_residual G ht hn v dv
+      (twenty_regular_of_no_pair H (by simpa using sz) he highPair).2
+  rcases nine_vertex_split G ht R sz highPair with colorable |
+    ⟨z,P,Q,parts,fresh,dis,pi,qi,a0,b0,cardSum,decomp⟩
+  · obtain ⟨c,h⟩ := degree_eleven_bipartite_ge_twenty G ht hn v dv he colorable
+    exact ⟨c,by omega⟩
+  let A := G.neighborFinset z ∩ P
+  let B := G.neighborFinset z ∩ Q
+  change 0 < A.card at a0
+  change 0 < B.card at b0
+  change rect G R R = 2*(rect G P Q + A.card + B.card) at decomp
+  have total : 40 ≤ rect G R R := by
+    rw [induced_rect]; change 40 ≤ 2 * H.edgeFinset.card; omega
   have maxprod (p q : ℕ) (h : p+q=9) : p*q ≤ 20 := by
     have hp : p ≤ 9 := by omega
     interval_cases p <;> simp_all <;> omega
-  have cap := maxprod P.card Q.card cardSum.symm
+  have cap := maxprod P.card Q.card cardSum
   have cuts := count_holes G P Q
   have subH : A ×ˢ B ⊆ holes G P Q := attachment_holes G ht P Q z
   have small := card_le_card subH
@@ -2567,10 +2601,16 @@ theorem degree_eleven_residual_ge_twenty (ht : G.CliqueFree 3) (hn : Fintype.car
     exact ⟨by omega,by omega⟩
   obtain ⟨a2,b2⟩ := two A.card B.card (by omega) (by omega) ab
   rw [a2,b2] at small decomp
-  rcases balanced_nine P.card Q.card cardSum.symm (by omega) with h | h
-  · exact rectangle_defect_cut G ht v z dv P Q parts fresh dis pi qi h.1.le h.2.le a2 b2 (by omega)
+  rcases balanced_nine P.card Q.card cardSum (by omega) with h | h
+  · exact rectangle_defect_cut G ht v z dv P Q parts fresh dis pi qi a2
+      (by change Q.card ≤ B.card+2; omega)
+      (by change B.card*(P.card-2) ≤ 10; rw [b2,h.1]; decide)
+      (by change (holes G P Q).card ≤ 2*B.card; omega)
   · exact rectangle_defect_cut G ht v z dv Q P (by simpa [union_comm Q P] using parts)
-      (by simpa [union_comm Q P] using fresh) dis.symm qi pi h.2.le h.1.le b2 a2 (by omega)
+      (by simpa [union_comm Q P] using fresh) dis.symm qi pi b2
+      (by change P.card ≤ A.card+2; omega)
+      (by change A.card*(Q.card-2) ≤ 10; rw [a2,h.2]; decide)
+      (by change (holes G Q P).card ≤ 2*A.card; omega)
 
 theorem degree_eleven_all_21 (ht : G.CliqueFree 3) (hn : Fintype.card V = 22)
     (v : V) (dv : G.degree v = 11) :
@@ -2780,6 +2820,138 @@ theorem degree_eleven_nineteen_cover (ht : G.CliqueFree 3) (hn : Fintype.card V 
   simp only [sum_const,Nat.nsmul_eq_mul,sz,cu] at lo hi
   omega
 
+/-- Two possible shapes left by the nineteen-edge argument. The vertex z
+is outside independent parts of sizes four and five. Its two neighborhoods
+force a rectangle of missing cross pairs. Either the rectangle has one row
+and its two further missing pairs lie together in another row, or it is two-by-two with one further pair. -/
+def NineteenResidualPatterns (R : Finset V) : Prop :=
+  ∃ (z : V) (P Q : Finset V), insert z (P ∪ Q) = R ∧ z ∉ P ∪ Q ∧ Disjoint P Q ∧
+    (∀ x ∈ P, ∀ y ∈ P, ¬ G.Adj x y) ∧ (∀ x ∈ Q, ∀ y ∈ Q, ¬ G.Adj x y) ∧
+    ((P.card = 4 ∧ Q.card = 5) ∨ (P.card = 5 ∧ Q.card = 4)) ∧
+    let A := G.neighborFinset z ∩ P
+    let B := G.neighborFinset z ∩ Q
+    let missing := ((P ×ˢ Q).filter (fun pq => ¬ G.Adj pq.1 pq.2)) \ (A ×ˢ B)
+    (A.card = 1 ∧ 2 ≤ B.card ∧ ∃ p ∈ P, p ∉ A ∧ ∃ S : Finset V, S.card = 2 ∧ missing = {p} ×ˢ S) ∨
+      (A.card = 2 ∧ B.card = 2 ∧ missing.card = 1)
+
+private theorem ordered_nineteen_split (ht : G.CliqueFree 3) (v z : V) (dv : G.degree v = 11)
+    (P Q : Finset V) (parts : insert z (P ∪ Q) = (G.neighborFinset v)ᶜ.erase v)
+    (fresh : z ∉ P ∪ Q) (dis : Disjoint P Q)
+    (pi : ∀ x ∈ P, ∀ y ∈ P, ¬ G.Adj x y) (qi : ∀ x ∈ Q, ∀ y ∈ Q, ¬ G.Adj x y)
+    (size : P.card + Q.card = 9) (pos : 0 < (G.neighborFinset z ∩ P).card)
+    (order : (G.neighborFinset z ∩ P).card ≤ (G.neighborFinset z ∩ Q).card)
+    (edges : rect G P Q + (G.neighborFinset z ∩ P).card + (G.neighborFinset z ∩ Q).card = 19) :
+    (∃ c, loss G c ≤ 34) ∨ NineteenResidualPatterns G ((G.neighborFinset v)ᶜ.erase v) := by
+  classical
+  let A := G.neighborFinset z ∩ P
+  let B := G.neighborFinset z ∩ Q
+  change 0 < A.card at pos
+  change A.card ≤ B.card at order
+  change rect G P Q + A.card + B.card = 19 at edges
+  have count := count_holes G P Q
+  have sub : A ×ˢ B ⊆ holes G P Q := attachment_holes G ht P Q z
+  have area := card_le_card sub
+  rw [card_product] at area
+  have sizes : P.card*Q.card ≤ 18 ∨ (P.card=4 ∧ Q.card=5) ∨ (P.card=5 ∧ Q.card=4) := by
+    generalize pEq : P.card = p at size ⊢
+    have h : p ≤ 9 := by omega
+    interval_cases p <;> simp_all <;> omega
+  rcases sizes with small | balanced
+  · have one : A.card = 1 := by
+      by_contra! other
+      have a : 2 ≤ A.card := by omega
+      have b : 2 ≤ B.card := by omega
+      have t := Nat.mul_le_mul_left A.card b
+      have u := Nat.mul_le_mul_right B.card a
+      omega
+    left
+    apply single_defect_cut G ht v z dv P Q parts fresh dis pi qi one
+    change (holes G P Q).card ≤ B.card+1
+    omega
+  have prod : P.card*Q.card=20 := by rcases balanced with ⟨p,q⟩ | ⟨p,q⟩ <;> rw [p,q]
+  have pc : P.card ≤ 5 := by rcases balanced with h | h <;> omega
+  have qc : Q.card ≤ 5 := by rcases balanced with h | h <;> omega
+  have rest : ((holes G P Q) \ (A ×ˢ B)).card = (holes G P Q).card - A.card*B.card := by
+    rw [card_sdiff_of_subset sub,card_product]
+  have pattern (cases :
+      (A.card=1 ∧ 2≤B.card ∧ ∃ p ∈ P, p ∉ A ∧ ∃ S : Finset V, S.card=2 ∧ ((holes G P Q) \ (A ×ˢ B)) = {p} ×ˢ S) ∨
+      (A.card=2 ∧ B.card=2 ∧ ((holes G P Q) \ (A ×ˢ B)).card=1)) :
+      NineteenResidualPatterns G ((G.neighborFinset v)ᶜ.erase v) :=
+    ⟨z,P,Q,parts,fresh,dis,pi,qi,balanced,cases⟩
+  by_cases one : A.card=1
+  · rw [one,one_mul] at rest
+    let F := (holes G P Q) \ (A ×ˢ B)
+    have two : F.card = 2 := by change ((holes G P Q) \ (A ×ˢ B)).card = 2; omega
+    by_cases rows : ∀ p ∈ P, p ∉ A → ∀ S : Finset V, {p} ×ˢ S ⊆ F → S.card ≤ 1
+    · exact Or.inl (single_defect_rows G ht v z dv P Q parts fresh dis pi qi one rows)
+    push Not at rows
+    obtain ⟨p,hp,pa,S,subS,many⟩ := rows
+    have cap := card_le_card subS
+    rw [card_product,card_singleton,one_mul,two] at cap
+    have s2 : S.card=2 := by omega
+    have block : F = {p} ×ˢ S :=
+      (eq_of_subset_of_card_le subS (by rw [two,card_product,card_singleton,one_mul,s2])).symm
+    by_cases b1 : B.card=1
+    · left
+      apply single_defect_rows G ht v z dv Q P (by simpa [union_comm Q P] using parts)
+        (by simpa [union_comm Q P] using fresh) dis.symm qi pi b1
+      intro q hq qb T strip
+      have only : T ⊆ {p} := by
+        intro t ht'
+        have pair := strip (show (q,t) ∈ {q} ×ˢ T from mem_product.mpr ⟨mem_singleton_self _,ht'⟩)
+        have hole := mem_filter.mp (mem_sdiff.mp pair).1
+        have swapped : (t,q) ∈ F := by
+          apply mem_sdiff.mpr
+          refine ⟨mem_filter.mpr ⟨mem_product.mpr ⟨(mem_product.mp hole.1).2,hq⟩,?_⟩,?_⟩
+          · exact fun edge => hole.2 edge.symm
+          · exact fun ab => qb (mem_product.mp ab).2
+        rw [block] at swapped
+        exact (mem_product.mp swapped).1
+      simpa using card_le_card only
+    exact Or.inr (pattern (Or.inl ⟨one,by omega,p,hp,pa,S,s2,block⟩))
+  have a2 : A.card=2 := by
+    by_contra! other
+    have a : 3 ≤ A.card := by omega
+    have b : 3 ≤ B.card := by omega
+    have u := Nat.mul_le_mul_right B.card a
+    have t := Nat.mul_le_mul_left A.card b
+    omega
+  rw [a2] at area rest
+  by_cases b2 : B.card=2
+  · rw [b2] at rest
+    exact Or.inr (pattern (Or.inr ⟨a2,b2,by omega⟩))
+  have b3 : B.card=3 := by omega
+  left
+  apply rectangle_defect_cut G ht v z dv P Q parts fresh dis pi qi a2
+  · change Q.card ≤ B.card+2; omega
+  · change B.card*(P.card-2) ≤ 10; rw [b3]; omega
+  · change (holes G P Q).card ≤ 2*B.card; omega
+
+/-- With nineteen edges outside a degree-eleven closed neighborhood,
+a failure of the 17-edge bound requires one of two explicit four-by-five patterns. -/
+theorem degree_eleven_nineteen_patterns (ht : G.CliqueFree 3) (hn : Fintype.card V = 22)
+    (v : V) (dv : G.degree v = 11) :
+    let R := (G.neighborFinset v)ᶜ.erase v
+    (G.comap (Subtype.val : R → V)).edgeFinset.card = 19 →
+      (∃ c, loss G c ≤ 34) ∨ NineteenResidualPatterns G R := by
+  classical
+  intro R he
+  rcases degree_eleven_nineteen_cover G ht hn v dv he with cut | pair
+  · exact Or.inl cut
+  have sz : R.card = 10 := by
+    change ((G.neighborFinset v)ᶜ.erase v).card = 10
+    rw [card_erase_of_mem (by simp),card_compl,hn,G.card_neighborFinset_eq_degree,dv]
+  rcases nine_vertex_split G ht R sz pair with bip |
+    ⟨z,P,Q,parts,fresh,dis,pi,qi,a0,b0,size,count⟩
+  · obtain ⟨c,h⟩ := degree_eleven_bipartite_ge_nineteen G ht hn v dv he.ge bip
+    exact Or.inl ⟨c,by omega⟩
+  rw [induced_rect,he] at count
+  rcases le_total (G.neighborFinset z ∩ P).card (G.neighborFinset z ∩ Q).card with order | order
+  · exact ordered_nineteen_split G ht v z dv P Q parts fresh dis pi qi size a0 order (by omega)
+  · have rev := rect_symm G Q P
+    exact ordered_nineteen_split G ht v z dv Q P (by simpa [union_comm Q P] using parts)
+      (by simpa [union_comm Q P] using fresh) dis.symm qi pi (by omega) b0 order (by omega)
+
 end DenseNeighborhoodCut
 
 #print axioms DenseNeighborhoodCut.neighborhood_identity
@@ -2825,3 +2997,5 @@ end DenseNeighborhoodCut
 #print axioms DenseNeighborhoodCut.nineteen_no_pair_degrees
 
 #print axioms DenseNeighborhoodCut.degree_eleven_nineteen_cover
+
+#print axioms DenseNeighborhoodCut.degree_eleven_nineteen_patterns
