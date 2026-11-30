@@ -510,6 +510,291 @@ theorem cycle_edge_exchange [Finite K] {m : ℕ} (hm : 4 ≤ m) (hq : Nat.card K
   have h := (cheaper_paths hm' hq hu he ht hc' (notMem_erase _ _) hbT v w hn hmiss hcheaper).2.1
   omega
 
+private def originalPoint : Vertex u → Point K
+  | some (some z) => z.val
+  | _ => u
+
+omit [CharP K 2] [Fintype (Point K)] in
+private theorem old_middle {z y : Remaining u} (hzy : z.val ≠ y.val)
+    (hmiss : ¬O z.val y.val) (hu : ¬(O z.val u ∧ O y.val u)) :
+    ∃ w : Remaining u, (split S T).Adj (old z) (old w) ∧ (split S T).Adj (old w) (old y) := by
+  obtain ⟨v,hv,_⟩ := unique_polar z.val y.val hzy
+  have hvu : v ≠ u := fun e => hu (e ▸ hv)
+  refine ⟨⟨v,hvu⟩,⟨?_,hv.1⟩,⟨?_,Projectivization.orthogonal_comm.mp hv.2⟩⟩
+  · intro e
+    have he : z.val = v := congrArg Subtype.val e
+    exact hmiss (he.symm ▸ Projectivization.orthogonal_comm.mp hv.2)
+  · intro e
+    have he : v = y.val := congrArg Subtype.val e
+    exact hmiss (he ▸ hv.1)
+
+private theorem erase_lower {I : Type*} [DecidableEq I] (B : Finset I) (z : I) :
+    B.card ≤ (B.erase z).card + 1 := by
+  have h := erase_account B z
+  split at h <;> omega
+
+omit [CharP K 2] in
+/-- Every missing pair of old points has at least q−3 three-edge paths,
+even when only paths through old points are used in the construction. -/
+theorem old_pair_paths [Finite K] (S T : Finset (Remaining u)) (x y : Remaining u)
+    (hne : x ≠ y) (hmiss : ¬(split S T).Adj (old x) (old y)) :
+    Nat.card K ≤ (threePaths (split S T) (old x) (old y)).card + 3 := by
+  have hxy : ¬O x.val y.val := fun h => hmiss ⟨hne,h⟩
+  obtain ⟨c,_,hc⟩ := unique_polar x.val y.val (fun e => hne (Subtype.ext e))
+  obtain ⟨j,_,hj⟩ := unique_polar x.val u x.property
+  let L := univ.filter fun z : Point K => O z x.val
+  let B := (((L.erase x.val).erase c).erase u).erase j
+  have lower : B.card ≤ (threePaths (split S T) (old x) (old y)).card := by
+    apply card_le_card_of_surjOn (fun p => originalPoint p.1)
+    intro z hz
+    obtain ⟨hzj,hzu,hzc,hzx,hL⟩ := (show z ≠ j ∧ z ≠ u ∧ z ≠ c ∧ z ≠ x.val ∧ O z x.val by
+      simpa only [B,L,mem_coe,mem_erase,mem_filter_univ] using hz)
+    have hxz := Projectivization.orthogonal_comm.mp hL
+    have hzy : z ≠ y.val := fun e => hxy (e ▸ hxz)
+    have hno : ¬O z y.val := fun h => hzc (hc z ⟨hxz,Projectivization.orthogonal_comm.mp h⟩)
+    have hnu : ¬O z u := fun h => hzj (hj z ⟨hxz,Projectivization.orthogonal_comm.mp h⟩)
+    let v : Remaining u := ⟨z,hzu⟩
+    obtain ⟨w,hvw,hwy⟩ := old_middle (S := S) (T := T) (z := v) (y := y) hzy hno (fun h => hnu h.1)
+    refine ⟨(old v,old w),(mem_filter_univ _).mpr ⟨⟨?_,hxz⟩,hvw,hwy⟩,rfl⟩
+    exact fun e => hzx (congrArg Subtype.val e).symm
+  have hL : L.card = Nat.card K + 1 := (polar_line_size x.val).trans (by rw [order_eq_card])
+  have e₁ := erase_lower L x.val
+  have e₂ := erase_lower (L.erase x.val) c
+  have e₃ := erase_lower ((L.erase x.val).erase c) u
+  have e₄ := erase_lower (((L.erase x.val).erase c).erase u) j
+  dsimp only [B] at lower
+  omega
+
+omit [CharP K 2] in
+/-- For a point outside the original neighborhood of u, all but at most
+one first neighbor on the chosen side supply an old three-edge path. -/
+theorem outside_paths (S T : Finset (Remaining u)) (x : Remaining u)
+    (hout : ¬O u x.val) (hS : ∀ z ∈ S, O u z.val) :
+    S.card ≤ (threePaths (split S T) low (old x)).card + 1 := by
+  obtain ⟨c,_,hc⟩ := unique_polar u x.val x.property.symm
+  let L := S.image Subtype.val
+  have lower : (L.erase c).card ≤ (threePaths (split S T) low (old x)).card := by
+    apply card_le_card_of_surjOn (fun p => originalPoint p.1)
+    intro z hz
+    obtain ⟨hzc,hzL⟩ := mem_erase.mp hz
+    obtain ⟨v,hv,rfl⟩ := mem_image.mp hzL
+    have huv := hS v hv
+    have hvx : v.val ≠ x.val := fun e => hout (e ▸ huv)
+    have hno : ¬O v.val x.val := fun h => hzc (hc v.val ⟨huv,Projectivization.orthogonal_comm.mp h⟩)
+    obtain ⟨w,hvw,hwx⟩ := old_middle (S := S) (T := T) hvx hno
+      (fun h => hout (Projectivization.orthogonal_comm.mp h.2))
+    exact ⟨(old v,old w),(mem_filter_univ _).mpr ⟨hv,hvw,hwx⟩,rfl⟩
+  have he := erase_lower L c
+  have hL : L.card = S.card := card_image_of_injective _ Subtype.val_injective
+  omega
+
+open SimpleGraph
+
+private def squareOfCommon {V : Type*} (G : SimpleGraph V) {a b r t : V}
+    (hab : a ≠ b) (hrt : r ≠ t) (har : G.Adj a r) (hrb : G.Adj r b)
+    (hat : G.Adj a t) (htb : G.Adj t b) : (cycleGraph 4).Copy G := by
+  let f : Fin 4 → V := ![a,r,b,t]
+  refine ⟨⟨f,?_⟩,?_⟩
+  · intro i j hij
+    fin_cases i <;> fin_cases j <;> first
+      | exact har
+      | exact hrb
+      | exact hat
+      | exact htb
+      | exact har.symm
+      | exact hrb.symm
+      | exact hat.symm
+      | exact htb.symm
+      | exfalso; revert hij; decide
+  · have h₁ := har.ne
+    have h₂ := hrb.ne
+    have h₃ := hat.ne
+    have h₄ := htb.ne
+    intro i j hij
+    fin_cases i <;> fin_cases j <;> simp_all [f]
+
+private theorem small_common {V : Type*} [Fintype V] (G : SimpleGraph V)
+    (hc : G.copyCount (cycleGraph 4) ≤ 1) {a b : V} (hab : a ≠ b) :
+    (middle G a b).card ≤ 2 := by
+  by_contra! h
+  obtain ⟨r,t,z,hr,ht,hz,hrt,hrz,htz⟩ := two_lt_card_iff.mp h
+  obtain ⟨har,hrb⟩ := (mem_filter_univ _).mp hr
+  obtain ⟨hat,htb⟩ := (mem_filter_univ _).mp ht
+  obtain ⟨haz,hzb⟩ := (mem_filter_univ _).mp hz
+  let C := squareOfCommon G hab hrt har hrb hat htb
+  let D := squareOfCommon G hab hrz har hrb haz hzb
+  have hCD : C.toSubgraph ≠ D.toSubgraph := by
+    intro he
+    have htC : t ∈ C.toSubgraph.verts := ⟨3,trivial,rfl⟩
+    rw [he] at htC
+    obtain ⟨i,_,hi⟩ := htC
+    have h₁ := hat.ne
+    have h₂ := htb.ne
+    fin_cases i <;> change _ = t at hi <;> simp_all [D,squareOfCommon]
+  let := Fintype.ofFinite {f : cycleGraph 4 →g G // Function.Injective f}
+  rw [copyCount_eq_card_image_copyToSubgraph] at hc
+  have htwo := one_lt_card.mpr
+    ⟨_,mem_image_of_mem _ (mem_univ C),_,mem_image_of_mem _ (mem_univ D),hCD⟩
+  omega
+
+private theorem mem_threePaths {V : Type*} [Fintype V] {G : SimpleGraph V} {a b : V} {p : V × V} :
+    p ∈ threePaths G a b ↔ G.Adj a p.1 ∧ G.Adj p.1 p.2 ∧ G.Adj p.2 b := mem_filter_univ _
+
+private theorem uses_deleted {V : Type*} [Fintype V] (G : SimpleGraph V) {a b d e : V}
+    (hz : (threePaths (G.deleteEdges {s(d,e)}) a b).card = 0)
+    {z w : V} (h₁ : G.Adj a z) (h₂ : G.Adj z w) (h₃ : G.Adj w b) :
+    s(a,z) = s(d,e) ∨ s(z,w) = s(d,e) ∨ s(w,b) = s(d,e) := by
+  by_contra! hn
+  have pos : (threePaths (G.deleteEdges {s(d,e)}) a b).Nonempty := by
+    refine ⟨(z,w),?_⟩
+    rw [mem_threePaths]
+    simpa only [deleteEdges_adj,Set.mem_singleton_iff] using
+      And.intro (And.intro h₁ hn.1) (And.intro (And.intro h₂ hn.2.1) (And.intro h₃ hn.2.2))
+  exact (card_pos.mpr pos).ne' hz
+
+private theorem cut_start {V : Type*} [Fintype V] (G : SimpleGraph V) {a b d : V}
+    (hc : G.copyCount (cycleGraph 4) ≤ 1) (hab : a ≠ b) (hmiss : ¬G.Adj a b)
+    (had : G.Adj a d) (hz : (threePaths (G.deleteEdges {s(a,d)}) a b).card = 0) :
+    (threePaths G a b).card ≤ 2 := by
+  have hdb : d ≠ b := fun e => hmiss (e ▸ had)
+  have sub : threePaths G a b ⊆ (middle G d b).image (fun w => (d,w)) := by
+    rintro ⟨z,w⟩ hp
+    obtain ⟨h₁,h₂,h₃⟩ := (mem_filter_univ _).mp hp
+    have hu := uses_deleted G hz h₁ h₂ h₃
+    simp only [Sym2.eq_iff] at hu
+    have hza := h₁.ne.symm
+    have hwa : w ≠ a := fun e => hmiss (e ▸ h₃)
+    have he : z = d := by grind
+    subst z
+    exact mem_image.mpr ⟨w,(mem_filter_univ _).mpr ⟨h₂,h₃⟩,rfl⟩
+  exact (card_le_card sub).trans (card_image_le.trans (small_common G hc hdb))
+
+/-- In a graph with at most one four-cycle, a missing pair with at least
+three three-edge paths still has a path after any one edge is removed. -/
+theorem survives_one_deletion {V : Type*} [Fintype V] (G : SimpleGraph V) {a b d e : V}
+    (hc : G.copyCount (cycleGraph 4) ≤ 1) (hab : a ≠ b) (hmiss : ¬G.Adj a b)
+    (hde : G.Adj d e) (hpaths : 3 ≤ (threePaths G a b).card) :
+    (threePaths (G.deleteEdges {s(d,e)}) a b).Nonempty := by
+  by_contra hn
+  have hz := card_eq_zero.mpr (not_nonempty_iff_eq_empty.mp hn)
+  have hd : (threePaths G a b).card ≤ 2 := by
+    by_cases had : a = d
+    · subst d; exact cut_start G hc hab hmiss hde hz
+    by_cases hae : a = e
+    · subst e; rw [Sym2.eq_swap (a := d) (b := a)] at hz
+      exact cut_start G hc hab hmiss hde.symm hz
+    by_cases hbd : b = d
+    · subst d; rw [reverse_count] at hz ⊢
+      exact cut_start G hc hab.symm (fun h => hmiss h.symm) hde hz
+    by_cases hbe : b = e
+    · subst e; rw [Sym2.eq_swap (a := d) (b := b),reverse_count] at hz
+      rw [reverse_count]
+      exact cut_start G hc hab.symm (fun h => hmiss h.symm) hde.symm hz
+    have sub : threePaths G a b ⊆ {(d,e),(e,d)} := by
+      rintro ⟨z,w⟩ hp
+      obtain ⟨h₁,h₂,h₃⟩ := (mem_filter_univ _).mp hp
+      have hu := uses_deleted G hz h₁ h₂ h₃
+      simp only [Sym2.eq_iff] at hu
+      simp only [mem_insert,mem_singleton,Prod.mk.injEq]
+      grind
+    exact (card_le_card sub).trans card_le_two
+  omega
+
+private theorem degree_as_ncard {V : Type*} (G : SimpleGraph V) (v : V) [Fintype (G.neighborSet v)] :
+    G.degree v = (G.neighborSet v).ncard := (Set.ncard_eq_toFinset_card' _).symm
+
+omit [CharP K 2] in
+/-- With two or more shared neighbors, transferring a private neighbor can
+avoid closing a new square only by removing its edge to the opposite
+split vertex. Equal initial center degrees make this transfer more costly. -/
+theorem private_transfer {x : Remaining u} (hu : O u u) (hx : x ∈ T) (hxn : x ∉ S)
+    (hS : ∀ z ∈ S, O u z.val) (hT : ∀ z ∈ T, O u z.val)
+    (hshared : 2 ≤ (S ∩ T).card) (hbal : S.card = T.card) (d e : Vertex u) :
+    let G := split S T
+    let F := G.deleteEdges {s(d,e)}
+    ((threePaths F low (old x)).card = 0 ↔ s(d,e) = s(high,old x)) ∧
+    ((threePaths F low (old x)).card = 0 →
+      F.degree d + F.degree e + 1 = F.degree low + F.degree (old x)) := by
+  dsimp only
+  let G := split S T
+  have force (hz : (threePaths (G.deleteEdges {s(d,e)}) low (old x)).card = 0) :
+      s(d,e) = s(high,old x) := by
+    obtain ⟨r,hr,t,ht,hrt⟩ := one_lt_card.mp hshared
+    by_contra hn
+    have side {z : Remaining u} (hz' : z ∈ S ∩ T) :
+        s(low,old z) = s(d,e) ∨ s(old z,high) = s(d,e) := by
+      have h := uses_deleted G hz (a := low) (b := old x) (z := old z) (w := high)
+        (mem_inter.mp hz').1 (mem_inter.mp hz').2 hx
+      exact h.elim Or.inl (fun h' => h'.elim Or.inr (fun h'' => (hn h''.symm).elim))
+    have hr' := side hr
+    have ht' := side ht
+    simp only [Sym2.eq_iff,low,old,high] at hr' ht'
+    grind
+  refine ⟨⟨force,?_⟩,?_⟩
+  · intro he
+    rw [he,card_eq_zero]
+    apply eq_empty_iff_forall_notMem.mpr
+    rintro ⟨z,w⟩ hp
+    rw [mem_threePaths] at hp
+    have h₁ := deleteEdges_adj.mp hp.1
+    have h₂ := deleteEdges_adj.mp hp.2.1
+    have h₃ := deleteEdges_adj.mp hp.2.2
+    have horig : (z,w) ∈ threePaths G low (old x) :=
+      (mem_filter_univ _).mpr ⟨h₁.1,h₂.1,h₃.1⟩
+    rw [show G = split S T from rfl,paths_to_exclusive hu hx hxn hS hT] at horig
+    obtain ⟨v,_,hp⟩ := mem_image.mp horig
+    obtain ⟨rfl,rfl⟩ := Prod.mk.inj hp
+    exact h₃.2 rfl
+  · intro hz
+    have he := force hz
+    have del : (split S T).deleteEdges {s(high,old x)} = split S (T.erase x) := by
+      ext v w
+      rw [deleteEdges_adj,Set.mem_singleton_iff,Sym2.eq_iff]
+      rcases v with _|(_|v) <;> rcases w with _|(_|w) <;>
+        simp [split,adjacent,high,old,mem_erase,and_comm]
+    rw [he,del]
+    have ⟨hlo,hhi⟩ := split_degrees S (T.erase x)
+    have hc := card_erase_add_one hx
+    simp only [degree_as_ncard] at hlo hhi ⊢
+    rcases Sym2.eq_iff.mp he with ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ <;> rw [hlo,hhi,hbal,← hc] <;> omega
+
+omit [CharP K 2] in
+/-- For an arbitrary deleted edge, an old nonedge between two old points
+still has a path of length three. A missing edge from the first center
+also still has a path if it is cheaper than restoring the deleted edge.
+The first center may be chosen by ordering the two parts of the split. -/
+theorem balanced_exchange [Finite K] {m : ℕ} (hm : 4 ≤ m) (hq : Nat.card K = 2*m)
+    (hu : O u u) (hs : S.card = m+1) (ht : T.card = m+1)
+    (hc : ∀ z : Remaining u, O u z.val ↔ z ∈ S ∨ z ∈ T)
+    (hshared : 2 ≤ (S ∩ T).card) (hsquare : (split S T).copyCount (cycleGraph 4) ≤ 1)
+    {d e : Vertex u} (hedge : (split S T).Adj d e) :
+    let G := split S T
+    let F := G.deleteEdges {s(d,e)}
+    (∀ x y : Remaining u, x ≠ y → ¬G.Adj (old x) (old y) →
+      (threePaths F (old x) (old y)).Nonempty) ∧
+    (∀ x : Remaining u, ¬G.Adj low (old x) →
+      F.degree low + F.degree (old x) < F.degree d + F.degree e →
+      (threePaths F low (old x)).Nonempty) := by
+  dsimp only
+  constructor
+  · intro x y hne hn
+    have hp := old_pair_paths S T x y hne hn
+    apply survives_one_deletion _ hsquare _ hn hedge (by omega)
+    exact fun h => hne (Option.some.inj (Option.some.inj h))
+  · intro x hn hcheap
+    have hS : ∀ z ∈ S, O u z.val := fun z hz => (hc z).mpr (.inl hz)
+    have hT : ∀ z ∈ T, O u z.val := fun z hz => (hc z).mpr (.inr hz)
+    by_cases hx : O u x.val
+    · have hxn : x ∉ S := hn
+      have hxt := ((hc x).mp hx).resolve_left hxn
+      have he := (private_transfer hu hxt hxn hS hT hshared (hs.trans ht.symm) d e).2
+      by_contra hz
+      have hzero := card_eq_zero.mpr (not_nonempty_iff_eq_empty.mp hz)
+      have hcost := he hzero
+      omega
+    · have hp := outside_paths S T x hx hS
+      exact survives_one_deletion _ hsquare (by simp [low,old]) hn hedge (by omega)
+
 #print axioms absolute_iff
 #print axioms path_count
 #print axioms order_eq_card
@@ -519,5 +804,10 @@ theorem cycle_edge_exchange [Finite K] {m : ℕ} (hm : 4 ≤ m) (hq : Nat.card K
 #print axioms paths_to_exclusive
 #print axioms delete_shared
 #print axioms cycle_edge_exchange
+#print axioms old_pair_paths
+#print axioms outside_paths
+#print axioms survives_one_deletion
+#print axioms private_transfer
+#print axioms balanced_exchange
 end
 end Erdos60PolaritySplit
