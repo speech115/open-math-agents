@@ -4358,6 +4358,292 @@ theorem degree_eleven_balanced_pentagon (ht : G.CliqueFree 3) (hn : Fintype.card
       exact mem_map.mpr ⟨i,mem_univ _,congrArg Subtype.val hi⟩
   exact degree_eleven_pentagon_double G ht v dv e cover r s rs edges
 
+
+-- The large fiber is at zero. The singleton is at distance one or two.
+private def unevenLabel (far : Bool) : Fin 10 → Fin 5 :=
+  if far then ![0,1,2,3,4,0,1,0,3,4] else ![0,1,2,3,4,0,0,2,3,4]
+
+private def templateSize (far : Bool) := if far then 20 else 19
+
+private def unevenEdges : (far : Bool) → Fin (templateSize far) → Fin 10 × Fin 10
+  | false, i => (#[
+    (0,1),(0,4),(0,9),(1,2),(1,5),(1,6),(1,7),(2,3),
+    (2,8),(3,4),(3,7),(3,9),(4,5),(4,6),(4,8),(5,9),
+    (6,9),(7,8),(8,9)] : Array (Fin 10 × Fin 10))[i.val]!
+  | true, i => (#[
+    (0,1),(0,4),(0,6),(0,9),(1,2),(1,5),(1,7),(2,3),
+    (2,6),(2,8),(3,4),(3,9),(4,5),(4,7),(4,8),(5,6),
+    (5,9),(6,7),(7,9),(8,9)] : Array (Fin 10 × Fin 10))[i.val]!
+
+-- Required and excluded edges are encoded as bitmasks on the edge indices.
+-- The two cuts work for every residual between these lower and upper graphs.
+private structure CutWindow where
+  first : Finset (Fin 10)
+  second : Finset (Fin 10)
+  required : ℕ
+  excluded : ℕ
+  deriving Inhabited
+
+private def windowCount (far : Bool) := if far then 33 else 9
+
+private def unevenWindow : (far : Bool) → Fin (windowCount far) → CutWindow
+  | false, i => (#[
+    ⟨{1,3,8},{1,4,7,9},380541,0⟩,⟨{1,3,8},{1,2,4,9},293877,0⟩,
+    ⟨{0,1,3,5,8},{1,4,9},450542,0⟩,⟨{1,3,8},{1,2,4,7,9},523961,0⟩,
+    ⟨{0,1,3,6,8},{1,4,9},487389,0⟩,⟨{0,2,5,6,8},{1,9},390205,512⟩,
+    ⟨{1,4},{0,2,5,6,8},128315,2048⟩,⟨{0,2,3,5,6},{1,9},239807,16384⟩,
+    ⟨{1,4},{0,2,3,5,6},244283,262144⟩] : Array CutWindow)[i.val]!
+  | true, i => (#[
+    ⟨{0,3,5,7,8},{4,9},1011363,0⟩,⟨{0,3,5,7,8},{4,9},392908,0⟩,
+    ⟨{0,3,5,7},{4,6,9},958318,0⟩,⟨{0,5,7,8},{1,4,9},751085,0⟩,
+    ⟨{0,5,7,8},{1,4,9},841983,0⟩,⟨{0,3,5,7},{4,6,9},765535,0⟩,
+    ⟨{0,2,3,5,7},{2,4,9},374719,0⟩,⟨{0,3,5,7},{1,4,9},458361,0⟩,
+    ⟨{0,2,3,5,7,8},{2,4,9},1046939,0⟩,⟨{0,5,7,8},{4,6,9},1041894,0⟩,
+    ⟨{0,3,5,7},{1,4,9},482935,0⟩,⟨{0,2,3,5,7},{2,4,9},474110,0⟩,
+    ⟨{0,2,5},{1,6,9},755611,8192⟩,⟨{1,4,6},{2,5,7},636881,8⟩,
+    ⟨{0,2,7},{1,6,9},322524,4096⟩,⟨{0,3,5,7},{4,6,9},769837,0⟩,
+    ⟨{0,5,7,8},{1,4,9},653805,0⟩,⟨{0,2,3,5,7,8},{2,4,9},899035,0⟩,
+    ⟨{1,4},{0,2,3,5,7},669047,65536⟩,⟨{0,2,3,5,7,8},{2,4,9},884094,0⟩,
+    ⟨{0,3,5,7},{4,6,9},261996,0⟩,⟨{0,5,7,8},{1,4,9},783609,0⟩,
+    ⟨{0,3,5,7,8},{4,9},949932,0⟩,⟨{0,2,3,5,7},{2,4,9},506874,0⟩,
+    ⟨{1,4,6},{2,5,7},130001,8⟩,⟨{0,3,5,7},{4,6,9},458573,0⟩,
+    ⟨{0,2,5},{1,6,9},726972,8192⟩,⟨{0,2,3,5,7},{2,4,9},474079,0⟩,
+    ⟨{0,5},{1,4,6,9},387367,128⟩,⟨{1,4},{0,2,3,5,7},669047,128⟩,
+    ⟨{0,5},{1,4,6,9},638219,512⟩,⟨{1,4},{0,2,3,5,7},472311,524288⟩,
+    ⟨{0,2,5,7,8},{2,4,9},1012222,0⟩] : Array CutWindow)[i.val]!
+
+private def fitsWindow {n : ℕ} (D : Finset (Fin n)) (w : CutWindow) : Prop :=
+  (∀ i ∈ D, w.required.testBit i.val = false) ∧
+  (∀ i : Fin n, w.excluded.testBit i.val = true → i ∈ D)
+
+private def aboveWindow {n : ℕ} (edges : Fin n → Fin 10 × Fin 10) (w : CutWindow)
+    (i j : Fin 10) : Bool :=
+  decide (∃ k : Fin n, w.excluded.testBit k.val = false ∧
+    ((i,j) = edges k ∨ (j,i) = edges k))
+
+private def chooseNear (i : Fin 19) : Fin 9 :=
+  let a : Array ℕ := #[
+    2,0,3,1,2,4,3,0,0,5,1,6,0,0,7,1,1,0,8]
+  Fin.ofNat 9 (a[i.val]?.getD 0)
+
+private def chooseFar (i j : Fin 20) : Fin 33 :=
+  let a : Array ℕ := #[
+    1,23,7,9,13,0,1,1,0,0,1,1,8,13,1,22,15,0,0,0,
+    8,2,7,7,10,2,5,15,1,1,0,0,0,1,0,5,9,3,8,9,
+    3,8,8,19,4,11,16,8,24,16,8,8,28,4,4,9,3,17,9,3,
+    17,6,29,21,3,32,9,14,0,0,0,5,0,5,0,9,14,9,2,26,
+    12,10,2,12,12,2,4,4,4,12,12,2,15,17,13,2,5,6,2,5,
+    30,11,6,5,2,11,3,0,0,0,27,0,10,0,3,11,3,0,10,11,
+    2,7,7,18,2,25,22,2,4,4,4,18,14,2,2,18,1,1,17,13,
+    1,1,6,19,1,4,4,6,14,4,6,19,4,20,3,21,13,3,5,15,
+    5,5,3,16,3,5,12,5,3,18,16,1,1,7,10,1,1,6,7,1,
+    31,11,6,14,10,6,10,7,1,20]
+  Fin.ofNat 33 (a[j.val*(j.val-1)/2+i.val]?.getD 0)
+
+private theorem window_cover (far : Bool) (D : Finset (Fin (templateSize far)))
+    (size : D.card = templateSize far - 18) :
+    ∃ t, fitsWindow D (unevenWindow far t) := by
+  cases far
+  · obtain ⟨i,rfl⟩ := card_eq_one.mp size
+    have all : ∀ i : Fin 19, fitsWindow {i} (unevenWindow false (chooseNear i)) := by
+      unfold fitsWindow
+      decide +kernel
+    exact ⟨_,all i⟩
+  · obtain ⟨i,j,ne,rfl⟩ := card_eq_two.mp size
+    have all : ∀ i j : Fin 20, i < j → fitsWindow {i,j} (unevenWindow true (chooseFar i j)) := by
+      unfold fitsWindow
+      decide +kernel
+    rcases lt_or_gt_of_ne ne with lt | gt
+    · exact ⟨_,all i j lt⟩
+    · rw [pair_comm]; exact ⟨_,all j i gt⟩
+
+-- Branch on a required edge: every independent attachment omits one endpoint.
+-- Stop a branch once its entire remaining vertex set fits the extension budget.
+private def checkAttachments (w : CutWindow) (S : Finset (Fin 10)) :
+    List (Fin 10 × Fin 10) → Bool
+  | [] => decide (attachmentCost S w.first + attachmentCost S w.second ≤ 2)
+  | e :: es =>
+    if attachmentCost S w.first + attachmentCost S w.second ≤ 2 then true
+    else if e.1 ∈ S ∧ e.2 ∈ S then
+      checkAttachments w (S.erase e.1) es && checkAttachments w (S.erase e.2) es
+    else checkAttachments w S es
+
+private theorem checked_attachment (w : CutWindow) (A S : Finset (Fin 10))
+    (es : List (Fin 10 × Fin 10)) (sub : A ⊆ S)
+    (ind : ∀ e ∈ es, e.1 ∈ A → e.2 ∉ A) (ok : checkAttachments w S es = true) :
+    attachmentCost A w.first + attachmentCost A w.second ≤ 2 := by
+  have mono (P : Finset (Fin 10)) {T : Finset (Fin 10)} (h : A ⊆ T) :
+      attachmentCost A P ≤ attachmentCost T P := by
+    apply min_le_min
+    · exact card_le_card (inter_subset_inter_right h)
+    · exact Nat.add_le_add_left (card_le_card (inter_subset_inter_right h)) _
+  induction es generalizing S with
+  | nil =>
+    exact (Nat.add_le_add (mono _ sub) (mono _ sub)).trans (of_decide_eq_true ok)
+  | cons e es ih =>
+    have rest : ∀ z ∈ es, z.1 ∈ A → z.2 ∉ A := fun z hz => ind z (List.mem_cons_of_mem _ hz)
+    by_cases cap : attachmentCost S w.first + attachmentCost S w.second ≤ 2
+    · exact (Nat.add_le_add (mono _ sub) (mono _ sub)).trans cap
+    by_cases present : e.1 ∈ S ∧ e.2 ∈ S
+    · simp only [checkAttachments,if_neg cap,if_pos present,Bool.and_eq_true] at ok
+      by_cases used : e.1 ∈ A
+      · exact ih _ (subset_erase.mpr ⟨sub,ind _ (List.mem_cons_self) used⟩) rest ok.2
+      · exact ih _ (subset_erase.mpr ⟨sub,used⟩) rest ok.1
+    · simp only [checkAttachments,if_neg cap,if_neg present] at ok
+      exact ih S sub rest ok
+
+private def requiredEdges (far : Bool) (w : CutWindow) : List (Fin 10 × Fin 10) :=
+  ((List.finRange (templateSize far)).filter (fun k => w.required.testBit k.val)).map (unevenEdges far)
+
+set_option maxRecDepth 16000 in
+set_option maxHeartbeats 2400000 in
+private theorem window_checked (far : Bool) (t : Fin (windowCount far)) :
+    let w := unevenWindow far t
+    checkAttachments w univ (requiredEdges far w) = true := by
+  cases far <;> fin_cases t <;> decide +kernel
+
+private theorem window_attachment (far : Bool) (t : Fin (windowCount far)) :
+    let w := unevenWindow far t
+    ∀ A : Finset (Fin 10),
+      (∀ k : Fin (templateSize far), w.required.testBit k.val = true →
+        (unevenEdges far k).1 ∈ A → (unevenEdges far k).2 ∉ A) →
+      attachmentCost A w.first + attachmentCost A w.second ≤ 2 := by
+  intro w A ind
+  refine checked_attachment w A univ (requiredEdges far w) (subset_univ _) ?_ (window_checked far t)
+  intro e he
+  obtain ⟨k,hk,rfl⟩ := List.mem_map.mp he
+  exact ind k (List.mem_filter.mp hk).2
+
+set_option maxHeartbeats 1200000 in
+private theorem window_inside (far : Bool) (t : Fin (windowCount far)) :
+    let w := unevenWindow far t
+    let adj := aboveWindow (unevenEdges far) w
+    modelLoss adj w.first + modelLoss adj w.second ≤ 26 := by
+  cases far <;> fin_cases t <;> decide +kernel
+
+private def unevenPair (far : Bool) : Fin (templateSize far) ↪ Sym2 (Fin 10) where
+  toFun k := s((unevenEdges far k).1,(unevenEdges far k).2)
+  inj' := by cases far <;> decide
+
+private theorem uneven_labeled (ht : G.CliqueFree 3) (v : V) (dv : G.degree v = 11)
+    (e : Fin 10 ↪ V) (range_eq : univ.map e = (G.neighborFinset v)ᶜ.erase v)
+    (he : (G.comap e).edgeFinset.card = 18) (far : Bool)
+    (allows : ∀ i j, G.Adj (e i) (e j) →
+      (SimpleGraph.cycleGraph 5).Adj (unevenLabel far i) (unevenLabel far j)) :
+    ∃ c, loss G c ≤ 34 := by
+  classical
+  let K := G.comap e
+  let L := univ.map (unevenPair far)
+  have allPairs : ∀ i j : Fin 10, s(i,j) ∈ L ↔
+      (SimpleGraph.cycleGraph 5).Adj (unevenLabel far i) (unevenLabel far j) := by
+    dsimp only [L]; cases far <;> decide
+  have sub : K.edgeFinset ⊆ L := by
+    intro z hz
+    induction z using Sym2.inductionOn with
+    | _ i j => exact (allPairs i j).mpr (allows i j (SimpleGraph.mem_edgeFinset.mp hz))
+  let D := univ.filter (fun k => unevenPair far k ∉ K.edgeFinset)
+  have missing : D.map (unevenPair far) = L \ K.edgeFinset := by
+    ext z
+    constructor
+    · intro hz
+      obtain ⟨k,hk,rfl⟩ := mem_map.mp hz
+      exact mem_sdiff.mpr ⟨mem_map.mpr ⟨k,mem_univ _,rfl⟩,(mem_filter.mp hk).2⟩
+    · intro hz
+      obtain ⟨k,_,rfl⟩ := mem_map.mp (mem_sdiff.mp hz).1
+      exact mem_map.mpr ⟨k,mem_filter.mpr ⟨mem_univ _,(mem_sdiff.mp hz).2⟩,rfl⟩
+  have count := congrArg Finset.card missing
+  rw [card_map,card_sdiff_of_subset sub,show L.card = templateSize far by simp [L],he] at count
+  obtain ⟨t,fit⟩ := window_cover far D count
+  let w := unevenWindow far t
+  let adj (i j : Fin 10) := decide (K.Adj i j)
+  have model (i j : Fin 10) : adj i j = true ↔ G.Adj (e i) (e j) := decide_eq_true_iff
+  have attachment (A : Finset (Fin 10)) (ind : ∀ i ∈ A, ∀ j ∈ A, adj i j = false) :
+      attachmentCost A w.first + attachmentCost A w.second ≤ 2 := by
+    apply window_attachment far t A
+    intro k required hi hj
+    have no := ind _ hi _ hj
+    have absent : k ∈ D := mem_filter.mpr ⟨mem_univ _,fun hk => by
+      have h : adj (unevenEdges far k).1 (unevenEdges far k).2 = true :=
+        (model _ _).mpr (SimpleGraph.mem_edgeFinset.mp hk)
+      simp [no] at h⟩
+    exact Bool.noConfusion (required.symm.trans (fit.1 k absent))
+  have locate : ∀ (k : Fin (templateSize far)) (i j : Fin 10), s(i,j) = unevenPair far k →
+      (i,j) = unevenEdges far k ∨ (j,i) = unevenEdges far k := by
+    cases far <;> decide
+  have unit (i j : Fin 10) : (adj i j).toNat ≤ (aboveWindow (unevenEdges far) w i j).toNat := by
+    by_cases edge : K.Adj i j
+    · have hz : s(i,j) ∈ K.edgeFinset := SimpleGraph.mem_edgeFinset.mpr edge
+      obtain ⟨k,_,hk⟩ := mem_map.mp (sub hz)
+      have used : k ∉ D := fun absent => (mem_filter.mp absent).2 (hk ▸ hz)
+      have enabled : w.excluded.testBit k.val = false := by
+        cases h : w.excluded.testBit k.val
+        · rfl
+        · exact False.elim (used (fit.2 k h))
+      have yes : aboveWindow (unevenEdges far) w i j = true :=
+        decide_eq_true ⟨k,enabled,locate k i j hk.symm⟩
+      simp [adj,edge,yes]
+    · simp [adj,edge]
+  have internal (P : Finset (Fin 10)) :
+      modelLoss adj P ≤ modelLoss (aboveWindow (unevenEdges far) w) P := by
+    have square (S : Finset (Fin 10)) := sum_le_sum (s := S) (fun i _ =>
+      sum_le_sum (s := S) (fun j _ => unit i j))
+    exact Nat.add_le_add (square P) (square Pᶜ)
+  apply two_cut_certificate G ht v e range_eq adj model w.first w.second 2 17 attachment
+  have total := (Nat.add_le_add (internal w.first) (internal w.second)).trans (window_inside far t)
+  rw [dv]
+  omega
+
+private def distant (a b : Fin 5) : Bool := decide ((b-a).val = 2 ∨ (b-a).val = 3)
+
+private def orientedLabel (a b : Fin 5) (i : Fin 10) : Fin 5 :=
+  let c := unevenLabel (distant a b) i
+  if (b-a).val ≤ 2 then a+c else a-c
+
+/-- A surjective pentagon homomorphism with fiber sizes three, one, two,
+two, two, in any cyclic order, gives the seventeen-edge cut bound. -/
+theorem degree_eleven_uneven_pentagon (ht : G.CliqueFree 3) (hn : Fintype.card V = 22)
+    (v : V) (dv : G.degree v = 11) :
+    let R := (G.neighborFinset v)ᶜ.erase v
+    let H := G.comap (Subtype.val : R → V)
+    (∃ (p : H →g SimpleGraph.cycleGraph 5) (a b : Fin 5), a ≠ b ∧ ∀ j,
+      Fintype.card {y : R // p y = j} = (if j = a then 3 else if j = b then 1 else 2)) →
+    ∃ c, loss G c ≤ 34 := by
+  classical
+  intro R H hom
+  by_cases he : H.edgeFinset.card = 18
+  swap
+  · exact degree_eleven_except_eighteen G ht hn v dv he
+  obtain ⟨p,a,b,ab,hcard⟩ := hom
+  have sizes : ∀ a b : Fin 5, a ≠ b → ∀ j,
+      Fintype.card {i : Fin 10 // orientedLabel a b i = j} =
+      (if j = a then 3 else if j = b then 1 else 2) := by decide
+  have rotate : ∀ (a b : Fin 5) (i j : Fin 10),
+      (SimpleGraph.cycleGraph 5).Adj (orientedLabel a b i) (orientedLabel a b j) →
+      (SimpleGraph.cycleGraph 5).Adj (unevenLabel (distant a b) i) (unevenLabel (distant a b) j) := by
+    decide
+  let fibers (j : Fin 5) : {i // orientedLabel a b i = j} ≃ {y // p y = j} :=
+    Fintype.equivOfCardEq ((sizes a b ab j).trans (hcard j).symm)
+  let f := (Equiv.sigmaFiberEquiv (orientedLabel a b)).symm.trans
+    ((Equiv.sigmaCongrRight fibers).trans (Equiv.sigmaFiberEquiv p))
+  have pos (i : Fin 10) : p (f i) = orientedLabel a b i :=
+    (fibers (orientedLabel a b i) ⟨i,rfl⟩).2
+  let e := f.toEmbedding.trans (Function.Embedding.subtype (· ∈ R))
+  have cover : univ.map e = R := by
+    ext x
+    constructor
+    · intro hx
+      obtain ⟨i,_,rfl⟩ := mem_map.mp hx
+      exact (f i).property
+    · intro hx
+      obtain ⟨i,hi⟩ := f.surjective ⟨x,hx⟩
+      exact mem_map.mpr ⟨i,mem_univ _,congrArg Subtype.val hi⟩
+  apply uneven_labeled G ht v dv e cover ((SimpleGraph.Iso.comap f H).card_edgeFinset_eq.trans he)
+    (distant a b)
+  intro i j edge
+  apply rotate
+  rw [← pos,← pos]
+  exact p.map_rel (show H.Adj (f i) (f j) from edge)
+
 end DenseNeighborhoodCut
 
 #print axioms DenseNeighborhoodCut.neighborhood_identity
@@ -4429,3 +4715,5 @@ end DenseNeighborhoodCut
 #print axioms DenseNeighborhoodCut.degree_eleven_pentagon_double
 
 #print axioms DenseNeighborhoodCut.degree_eleven_balanced_pentagon
+
+#print axioms DenseNeighborhoodCut.degree_eleven_uneven_pentagon
