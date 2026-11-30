@@ -805,4 +805,222 @@ theorem path_clique_family (graphs : (k : ℕ) → SimpleGraph (Fin (n+k)))
     exact ⟨f,fb,fp,fun x => Nat.le_succ_of_le (ff x)⟩
 
 #print axioms path_clique_family
+
+private def smallCliqueWeight (i j : Fin n) := min 3 (max 1 (i.val + j.val))
+
+/-- Complete graphs of order at least three admit distinct scores, all at least 4k. -/
+theorem clique_floor (k : ℕ) (hk : 3 ≤ k) :
+    ∃ e : Sym2 (Fin k) → ℕ, (∀ t, e t ∈ Finset.Icc 1 3) ∧
+      (∀ x y, (⊤ : SimpleGraph (Fin k)).Adj x y →
+        phi ⊤ (fun _ => 3) e x ≠ phi ⊤ (fun _ => 3) e y) ∧
+      ∀ x, 4*k ≤ phi ⊤ (fun _ => 3) e x := by
+  induction k using Nat.strong_induction_on with
+  | h k ih =>
+    by_cases small : k ≤ 4
+    · let e : Sym2 (Fin k) → ℕ := Sym2.lift ⟨smallCliqueWeight,
+        fun i j => by simp [smallCliqueWeight, Nat.add_comm i.val j.val]⟩
+      have score (x : Fin k) : phi ⊤ (fun _ => 3) e x = 6*k-6+x.val := by
+        unfold phi
+        rw [Finset.sum_filter]
+        simp only [SimpleGraph.top_adj, e, Sym2.lift_mk]
+        have cases : k = 3 ∨ k = 4 := by omega
+        rcases cases with rfl | rfl <;> fin_cases x <;> decide
+      refine ⟨e,?_,?_,?_⟩
+      · intro t
+        induction t using Sym2.inductionOn with
+        | _ i j => simp [e, smallCliqueWeight]
+      · intro x y adj eq
+        rw [score, score] at eq
+        exact adj.ne (Fin.ext (Nat.add_left_cancel eq))
+      · intro x
+        rw [score]
+        omega
+    · obtain ⟨j,rfl⟩ : ∃ j, k = j+2 := ⟨k-2,by omega⟩
+      obtain ⟨e, bounds, proper, floor⟩ := ih j (by omega) (by omega)
+      exact iterated_pair_step (⊤ : SimpleGraph (Fin j)) ⊤ ⊤
+        (fun i l => by simp) (fun i l => by simp) (fun _ h => h) (fun _ h => h)
+        (by omega) e bounds proper (fun x => Nat.le_succ_of_le (floor x))
+
+private def joinPair {k : ℕ} (a : Sym2 (Fin n) → ℕ) (b : Sym2 (Fin k) → ℕ)
+    (c : ℕ) : Fin (n+k) → Fin (n+k) → ℕ :=
+  Fin.addCases (fun i => Fin.addCases (fun j => a s(i,j)) (fun _ => c))
+    (fun i => Fin.addCases (fun _ => c) (fun j => b s(i,j)))
+
+private def joinEdges {k : ℕ} (a : Sym2 (Fin n) → ℕ) (b : Sym2 (Fin k) → ℕ)
+    (c : ℕ) : Sym2 (Fin (n+k)) → ℕ :=
+  Sym2.lift ⟨joinPair a b c, by
+    intro x y
+    cases x using Fin.addCases <;> cases y using Fin.addCases <;> simp [joinPair, Sym2.eq_swap]⟩
+
+/-- A constant label on all cross edges shifts the scores within each part uniformly. -/
+theorem join_coloring {k : ℕ} (H : SimpleGraph (Fin k)) (F : SimpleGraph (Fin (n+k)))
+    (left : ∀ i j, F.Adj (Fin.castAdd k i) (Fin.castAdd k j) ↔ G.Adj i j)
+    (right : ∀ i j, F.Adj (Fin.natAdd n i) (Fin.natAdd n j) ↔ H.Adj i j)
+    (cross : ∀ i j, F.Adj (Fin.castAdd k i) (Fin.natAdd n j))
+    (a : Sym2 (Fin n) → ℕ) (b : Sym2 (Fin k) → ℕ) (c : ℕ)
+    (ha : ∀ t, a t ∈ Finset.Icc 1 3) (hb : ∀ t, b t ∈ Finset.Icc 1 3)
+    (hc : c ∈ Finset.Icc 1 3)
+    (pa : ∀ x y, G.Adj x y → phi G (fun _ => 3) a x ≠ phi G (fun _ => 3) a y)
+    (pb : ∀ x y, H.Adj x y → phi H (fun _ => 3) b x ≠ phi H (fun _ => 3) b y)
+    (apart : ∀ x y, phi G (fun _ => 3) a x + k*(c+3) ≠ phi H (fun _ => 3) b y + n*(c+3)) :
+    ∃ fe : Sym2 (Fin (n+k)) → ℕ, (∀ t, fe t ∈ Finset.Icc 1 3) ∧
+      ∀ x y, F.Adj x y → phi F (fun _ => 3) fe x ≠ phi F (fun _ => 3) fe y := by
+  let fe := joinEdges a b c
+  have ls (i) : phi F (fun _ => 3) fe (Fin.castAdd k i) =
+      phi G (fun _ => 3) a i + k*(c+3) := by
+    unfold phi
+    simp only [Finset.sum_filter]
+    rw [Fin.sum_univ_add]
+    simp [fe, joinEdges, joinPair, left, cross, Nat.add_assoc]
+  have rs (i) : phi F (fun _ => 3) fe (Fin.natAdd n i) =
+      phi H (fun _ => 3) b i + n*(c+3) := by
+    unfold phi
+    simp only [Finset.sum_filter]
+    rw [Fin.sum_univ_add]
+    simp [fe, joinEdges, joinPair, right, fun x y => (cross x y).symm, Nat.add_comm,
+      Nat.add_left_comm]
+  refine ⟨fe,?_,?_⟩
+  · intro t
+    induction t using Sym2.inductionOn with
+    | _ x y =>
+      cases x using Fin.addCases <;> cases y using Fin.addCases <;>
+        simp only [fe, joinEdges, Sym2.lift_mk, joinPair, Fin.addCases_left, Fin.addCases_right] <;>
+        first | apply ha | apply hb | exact hc
+  · intro x y adj eq
+    cases x using Fin.addCases <;> cases y using Fin.addCases
+    · rw [ls, ls] at eq
+      exact pa _ _ ((left _ _).mp adj) (Nat.add_right_cancel eq)
+    · rw [ls, rs] at eq; exact apart _ _ eq
+    · rw [rs, ls] at eq; exact apart _ _ eq.symm
+    · rw [rs, rs] at eq
+      exact pb _ _ ((right _ _).mp adj) (Nat.add_right_cancel eq)
+
+#print axioms clique_floor
+#print axioms join_coloring
+
+private theorem split_residue (s : ZMod 3) :
+    ∃ u v : ZMod 3, u ≠ 0 ∧ v ≠ 0 ∧ u+v+s = 0 := by
+  fin_cases s <;> decide
+
+/-- When a unit survives in the incidence cokernel, its two signs partition
+the graph. Put nonzero residues on the larger side, with their sum zero. -/
+private theorem signed_target (connected : G.Connected) (size : 3 ≤ n)
+    (root : Fin n) (survives : image G root ≠ 0) :
+    ∃ w : Fin n → ZMod 3, (∀ {x y}, G.Adj x y → w x ≠ w y) ∧
+      (LinearMap.range (incidence G)).mkQ w = 0 := by
+  have signs (x y : Fin n) := walk_sign G (connected.preconnected x y).some
+  let side (i : Fin n) : Fin 2 := if image G i = image G root then 0 else 1
+  have pair : ∃ p q, p ≠ q ∧ side p = side q := by
+    by_contra! h
+    have inj : Function.Injective side := fun p q eq => by
+      by_contra ne
+      exact h p q ne eq
+    have card := Fintype.card_le_of_injective side inj
+    simp only [Fintype.card_fin] at card
+    omega
+  obtain ⟨p,q,pq,same⟩ := pair
+  have equal : image G q = image G p := by
+    rcases signs p root with hp | hp <;> rcases signs q root with hq | hq <;>
+      simp_all [side, Ne.symm (image_ne_neg G survives)]
+  have hp : image G p ≠ 0 := by rcases signs p root with h|h <;> simp [h, survives]
+  let S := Finset.univ.filter (fun i => image G i = image G p ∧ i ≠ p ∧ i ≠ q)
+  obtain ⟨u,v,hu,hv,total⟩ := split_residue (S.card : ZMod 3)
+  let w := u • unitAt p + v • unitAt q + ∑ i ∈ S, unitAt i
+  have value (x : Fin n) : w x =
+      if image G x = image G p then (if x=p then u else if x=q then v else 1) else 0 := by
+    by_cases a : x=p
+    · subst x; simp [w, unitAt, Finset.sum_apply, S, pq]
+    by_cases b : x=q
+    · subst x; simp [w, unitAt, Finset.sum_apply, S, a, equal]
+    by_cases c : image G x = image G p <;> simp [w, unitAt, Finset.sum_apply, S, a,b,c]
+  have vanishes (x) : w x = 0 ↔ image G x ≠ image G p := by
+    rw [value]
+    have hone : (1 : ZMod 3) ≠ 0 := one_ne_zero
+    split_ifs <;> tauto
+  refine ⟨w,?_,?_⟩
+  · intro x y h eq
+    have he := edge_relation G h.symm
+    have hn := image_ne_neg G hp
+    rcases signs x p with hx | hx
+    · have hy : image G y ≠ image G p := by rw [he,hx]; exact Ne.symm hn
+      exact (vanishes x).mp (eq.trans ((vanishes y).mpr hy)) hx
+    · have hy : image G y = image G p := by simp [he,hx]
+      have nx : image G x ≠ image G p := by rw [hx]; exact Ne.symm hn
+      exact (vanishes y).mp (eq.symm.trans ((vanishes x).mpr nx)) hy
+  · simp only [w, map_add, map_smul, map_sum]
+    change u • image G p + v • image G q + ∑ i ∈ S, image G i = 0
+    have sum : (∑ i ∈ S, image G i) = ∑ _i ∈ S, image G p :=
+      Finset.sum_congr rfl (fun i hi => (Finset.mem_filter.mp hi).2.1)
+    rw [equal, sum, Finset.sum_const, ← Nat.cast_smul_eq_nsmul (R := ZMod 3),
+      ← add_smul, ← add_smul, total, zero_smul]
+
+theorem three_colorable_core (connected : G.Connected) (size : 3 ≤ n)
+    (colors : G.Colorable 3) :
+    ∃ e : Sym2 (Fin n) → ℕ, (∀ t, e t ∈ Finset.Icc 1 3) ∧
+      ∀ x y, G.Adj x y → phi G (fun _ => 3) e x ≠ phi G (fun _ => 3) e y := by
+  have target : ∃ w : Fin n → ZMod 3, (∀ {x y}, G.Adj x y → w x ≠ w y) ∧
+      (LinearMap.range (incidence G)).mkQ w = 0 := by
+    by_cases h : ∀ v, image G v = 0
+    · obtain ⟨c⟩ := colors
+      let w : Fin n → ZMod 3 := fun x => c x
+      refine ⟨w, (fun h => c.valid h), ?_⟩
+      rw [decompose w, map_sum]
+      simp only [map_smul]
+      change ∑ v, w v • image G v = 0
+      simp [h]
+    · push Not at h
+      obtain ⟨v,hv⟩ := h
+      exact signed_target G connected size v hv
+  obtain ⟨w,hw,range⟩ := target
+  rw [Submodule.mkQ_apply, Submodule.Quotient.mk_eq_zero] at range
+  obtain ⟨e,eq⟩ := range
+  let f (t) := label (e t)
+  have weight (x) : (phi G (fun _ => 3) f x : ZMod 3) = w x := by
+    have he := congrFun eq x
+    change ∑ y ∈ Finset.univ.filter (G.Adj x), e s(x,y) = w x at he
+    simp [phi,f,cast_label, show (3 : ZMod 3) = 0 from ZMod.natCast_self 3, he]
+  exact ⟨f,fun _ => label_bounds _, fun x y adj tie =>
+    hw adj ((weight x).symm.trans ((congrArg (fun z : ℕ => (z : ZMod 3)) tie).trans (weight y)))⟩
+
+#print axioms three_colorable_core
+/-- Choosing all cross labels equal to one cancels the clique order in the
+separation bound. With cross label three there is a second bound for smaller cliques. -/
+theorem sparse_core_clique {k : ℕ} (hk : 3 ≤ k) (F : SimpleGraph (Fin (n+k)))
+    (left : ∀ i j, F.Adj (Fin.castAdd k i) (Fin.castAdd k j) ↔ G.Adj i j)
+    (right : ∀ i j, F.Adj (Fin.natAdd n i) (Fin.natAdd n j) ↔ i ≠ j)
+    (cross : ∀ i j, F.Adj (Fin.castAdd k i) (Fin.natAdd n j))
+    (connected : G.Connected) (size : 3 ≤ n) (colors : G.Colorable 3)
+    (gap : (∀ x, 3 + 6*G.degree x < 4*n) ∨ (∀ x, 3 + 6*G.degree x + 2*k < 6*n)) :
+    ∃ fe : Sym2 (Fin (n+k)) → ℕ, (∀ t, fe t ∈ Finset.Icc 1 3) ∧
+      ∀ x y, F.Adj x y → phi F (fun _ => 3) fe x ≠ phi F (fun _ => 3) fe y := by
+  obtain ⟨a,ha,pa⟩ := three_colorable_core G connected size colors
+  obtain ⟨b,hb,pb,floor⟩ := clique_floor k hk
+  have upper (x) : phi G (fun _ => 3) a x ≤ 3 + 6*G.degree x := by
+    unfold phi
+    rw [← G.neighborFinset_eq_filter]
+    apply Nat.add_le_add_left
+    calc
+      _ ≤ ∑ _y ∈ G.neighborFinset x, (6 : ℕ) := by
+        apply Finset.sum_le_sum
+        intro y _
+        have := (Finset.mem_Icc.mp (ha s(x,y))).2
+        change a s(x,y) + 3 ≤ 6
+        omega
+      _ = _ := by simp [Nat.mul_comm]
+  rcases gap with low | high
+  · apply join_coloring G ⊤ F left right cross a b 1 ha hb (by decide) pa pb
+    intro x y
+    have := low x
+    have := upper x
+    have := floor y
+    omega
+  · apply join_coloring G ⊤ F left right cross a b 3 ha hb (by decide) pa pb
+    intro x y
+    have := high x
+    have := upper x
+    have := floor y
+    omega
+
+#print axioms sparse_core_clique
+
 end NeighborSumThree
