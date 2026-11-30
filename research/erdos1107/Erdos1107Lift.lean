@@ -349,6 +349,189 @@ theorem count_good_powers (p : ℕ) [Fact p.Prime] (hp : p ≠ 2)
   push_cast
   rfl
 
+/-- At least one canonical coordinate remains nonzero modulo p. -/
+def PrimitiveAt (p : ℕ) {m : ℕ} (v : Fin m × Fin m × Fin m) : Prop :=
+  v.1.val % p ≠ 0 ∨ v.2.1.val % p ≠ 0 ∨ v.2.2.val % p ≠ 0
+
+abbrev PrimitiveReps (p m : ℕ) (A n : ℤ) :=
+  {v : Representations m A n // PrimitiveAt p v.val}
+
+private theorem primitive_step (p : ℕ) [Fact p.Prime] (hp : p ≠ 2)
+    (A n : ℤ) (hA : ¬ (p:ℤ) ∣ A) (r : ℕ) :
+    Nat.card (PrimitiveReps p (p^(r+2)) A n) =
+      Nat.card (PrimitiveReps p (p^(r+1)) A n) * p^2 := by
+  classical
+  let q := p^(r+1)
+  have hpq : p ∣ q := by dsimp [q]; rw [pow_succ]; exact dvd_mul_left _ _
+  let e := allFibres p q A n
+  have er : PrimitiveReps p (p*q) A n ≃
+      (v : PrimitiveReps p q A n) × Above p q A n v.val :=
+    (e.subtypeEquiv (q := fun w => PrimitiveAt p w.1.val) (by
+      rintro ⟨⟨x,y,z⟩,h⟩
+      change PrimitiveAt p (x,y,z) ↔ PrimitiveAt p (x.modNat,y.modNat,z.modNat)
+      simp only [PrimitiveAt, Fin.modNat, Nat.mod_mod_of_dvd _ hpq])).trans
+        (Equiv.subtypeSigmaEquiv (Above p q A n) (fun v => PrimitiveAt p v.val))
+  have h2 : (2 : ZMod p) ≠ 0 := by
+    rw [show (2:ZMod p) = ((2:ℕ):ZMod p) by norm_num, ne_eq, ZMod.natCast_eq_zero_iff]
+    exact fun h => hp ((Nat.prime_dvd_prime_iff_eq Fact.out Nat.prime_two).mp h)
+  have hAz : (A:ZMod p) ≠ 0 := fun h => hA ((ZMod.intCast_zmod_eq_zero_iff_dvd _ _).mp h)
+  have nz {a : ℕ} (h : a % p ≠ 0) : (a:ZMod p) ≠ 0 :=
+    fun h' => h (Nat.mod_eq_zero_of_dvd ((ZMod.natCast_eq_zero_iff _ _).mp h'))
+  have hf (v : PrimitiveReps p q A n) : Nat.card (Above p q A n v.val) = p^2 := by
+    obtain ⟨⟨⟨x,y,z⟩,hv⟩,hprim⟩ := v
+    have hv' : (x.val:ℤ)^2+(y.val:ℤ)^2+A*(z.val:ℤ)^2 ≡ n [ZMOD (p:ℤ)^(r+1)] := by
+      simpa [q] using hv
+    have hs : (2*x.val : ZMod p) ≠ 0 ∨ (2*y.val : ZMod p) ≠ 0 ∨ 2*(A:ZMod p)*z.val ≠ 0 := by
+      rcases hprim with hx | hy | hz
+      · exact Or.inl (mul_ne_zero h2 (nz hx))
+      · exact Or.inr (Or.inl (mul_ne_zero h2 (nz hy)))
+      · exact Or.inr (Or.inr (mul_ne_zero (mul_ne_zero h2 hAz) (nz hz)))
+    simpa only [Above,q,Nat.cast_mul,Nat.cast_pow,← pow_succ',Nat.add_assoc] using
+      count_solution_lifts p r A n x y z hv' hs
+  rw [show p^(r+2) = p*q from pow_succ' p (r+1), Nat.card_congr er]
+  let : Fintype (Representations q A n) := inferInstanceAs (Fintype {v : Fin q × Fin q × Fin q // _})
+  rw [Nat.card_sigma]
+  simp_rw [hf]
+  simp [Nat.card_eq_fintype_card,q]
+
+/-- For p dividing n but not 2A the primitive contribution has density 1-p⁻². -/
+theorem count_primitive_at_divisor (p : ℕ) [Fact p.Prime] (hp : p ≠ 2)
+    (A n : ℤ) (hA : ¬ (p:ℤ) ∣ A) (hn : (p:ℤ) ∣ n) (r : ℕ) :
+    Nat.card (PrimitiveReps p (p^(r+1)) A n) = (p^2-1)*(p^2)^r := by
+  induction r with
+  | zero =>
+    classical
+    simp only [zero_add,pow_one,pow_zero,mul_one]
+    have hzero : (n:ZMod p) = 0 := (ZMod.intCast_zmod_eq_zero_iff_dvd _ _).mpr hn
+    have ht : Nat.card (Representations p A n) = p^2 := by
+      have h := count_prime p hp A n hA
+      simp only [hzero,mul_zero,MulChar.map_zero,add_zero] at h
+      exact_mod_cast h
+    let o : Representations p A n := ⟨(0,0,0),by simpa using (Int.modEq_zero_iff_dvd.mpr hn).symm⟩
+    have e : PrimitiveReps p p A n ≃ {v : Representations p A n // v ≠ o} :=
+      Equiv.subtypeEquivRight (by
+        rintro ⟨⟨x,y,z⟩,h⟩
+        change PrimitiveAt p (x,y,z) ↔ _
+        simp only [PrimitiveAt,Nat.mod_eq_of_lt x.isLt,Nat.mod_eq_of_lt y.isLt,Nat.mod_eq_of_lt z.isLt]
+        change _ ↔ ¬ (⟨(x,y,z),h⟩ : Representations p A n) = o
+        rw [Subtype.ext_iff]
+        change _ ↔ (x,y,z) ≠ (0,0,0)
+        simp only [ne_eq,Prod.mk.injEq,Fin.ext_iff,Fin.val_zero,not_and_or])
+    let : Fintype (Representations p A n) := inferInstanceAs (Fintype {v : Fin p × Fin p × Fin p // _})
+    rw [Nat.card_congr e, Nat.card_eq_fintype_card, Fintype.card_subtype_compl (· = o),
+      Fintype.card_subtype_eq, ← Nat.card_eq_fintype_card, ht]
+  | succ r ih => rw [primitive_step p hp A n hA r, ih, pow_succ (p^2), mul_assoc]
+
+private theorem primitive_of_square_not_dvd (p m : ℕ) (A n : ℤ)
+    (hm : (p:ℤ)^2 ∣ (m:ℤ)) (hn : ¬ (p:ℤ)^2 ∣ n) (v : Representations m A n) :
+    PrimitiveAt p v.val := by
+  obtain ⟨⟨x,y,z⟩,hv⟩ := v
+  by_contra h
+  simp only [PrimitiveAt,not_or,not_not] at h
+  obtain ⟨a,ha⟩ := Nat.dvd_of_mod_eq_zero h.1
+  obtain ⟨b,hb⟩ := Nat.dvd_of_mod_eq_zero h.2.1
+  obtain ⟨c,hc⟩ := Nat.dvd_of_mod_eq_zero h.2.2
+  apply hn
+  have he := (hv.of_dvd hm).dvd
+  have hQ : (p:ℤ)^2 ∣ (x.val:ℤ)^2+(y.val:ℤ)^2+A*(z.val:ℤ)^2 := by
+    refine ⟨(a:ℤ)^2+b^2+A*c^2,?_⟩
+    rw [ha,hb,hc]
+    push_cast
+    ring
+  exact (dvd_sub_left hQ).mp he
+
+/-- A target divisible by p exactly once has no imprimitive solutions
+at any level from p² on. -/
+theorem count_exactly_once (p : ℕ) [Fact p.Prime] (hp : p ≠ 2)
+    (A n : ℤ) (hA : ¬ (p:ℤ) ∣ A) (hn : (p:ℤ) ∣ n) (hn2 : ¬ (p:ℤ)^2 ∣ n) (r : ℕ) :
+    Nat.card (Representations (p^(r+2)) A n) = (p^2-1)*(p^2)^(r+1) := by
+  have hm : (p:ℤ)^2 ∣ ((p^(r+2):ℕ):ℤ) := by push_cast; rw [pow_add]; exact dvd_mul_left _ _
+  let e := Equiv.subtypeUnivEquiv (primitive_of_square_not_dvd p _ A n hm hn2)
+  exact (Nat.card_congr e).symm.trans (count_primitive_at_divisor p hp A n hA hn (r+1))
+
+/-- One coordinate divisible by p: after dividing by p, its low digit
+is modulo q, and its extra high digit modulo p is free. -/
+private def scaledDigit (p q : ℕ) [NeZero p] :
+    Fin p × Fin q ≃ CoordinateLift (p*q) p 0 :=
+  finProdFinEquiv.trans (digitEquiv (p*q) p 0)
+
+private def formAt (A : ℤ) {m : ℕ} (v : Fin m × Fin m × Fin m) : ℤ :=
+  (v.1.val:ℤ)^2+(v.2.1.val:ℤ)^2+A*(v.2.2.val:ℤ)^2
+
+private theorem scaled_test (p q : ℕ) [NeZero p] (A m : ℤ) (H : Triple (Fin p)) (v : Triple (Fin q)) :
+    let f := scaledDigit p q
+    let w := ((f (H.1,v.1)).val,(f (H.2.1,v.2.1)).val,(f (H.2.2,v.2.2)).val)
+    formAt A w ≡ (p:ℤ)^2*m [ZMOD (((p*q)*p:ℕ):ℤ)] ↔ formAt A v ≡ m [ZMOD (q:ℤ)] := by
+  dsimp only
+  let D (h : Fin p) (x : Fin q) : ℤ := x.val + (q:ℤ)*h.val
+  have hD (h : Fin p) (x : Fin q) : D h x ≡ x.val [ZMOD (q:ℤ)] :=
+    Int.modEq_iff_dvd.mpr ⟨-(h.val:ℤ),by dsimp [D]; ring⟩
+  have vals (h : Fin p) (x : Fin q) : (((scaledDigit p q (h,x)).val.val):ℤ) = p*D h x := by
+    change ((0+p*(x.val+q*h.val):ℕ):ℤ) = _
+    simp [D]
+  let F := (D H.1 v.1)^2+(D H.2.1 v.2.1)^2+A*(D H.2.2 v.2.2)^2
+  have he : F ≡ formAt A v [ZMOD (q:ℤ)] :=
+    (((hD _ _).pow 2).add ((hD _ _).pow 2)).add (((hD _ _).pow 2).mul_left A)
+  simp only [formAt, vals, Nat.cast_mul]
+  rw [show (p:ℤ)*q*p = (p:ℤ)^2*q by ring,
+    show ((p:ℤ)*D H.1 v.1)^2+((p:ℤ)*D H.2.1 v.2.1)^2+A*((p:ℤ)*D H.2.2 v.2.2)^2 = (p:ℤ)^2*F by dsimp [F]; ring,
+    Int.ModEq.mul_left_cancel_iff' (by exact pow_ne_zero _ (by exact_mod_cast (NeZero.ne p)))]
+  exact ⟨fun h => he.symm.trans h,fun h => he.trans h⟩
+
+private theorem origin_count (p q : ℕ) [NeZero p] (A m : ℤ) :
+    Nat.card {v : Representations ((p*q)*p) A ((p:ℤ)^2*m) // ¬PrimitiveAt p v.val} =
+      p^3 * Nat.card (Representations q A m) := by
+  let f := scaledDigit p q
+  let embed (h : Fin p) (x : Fin q) := (f (h,x)).val
+  have hzero (h : Fin p) (x : Fin q) : (embed h x).val % p = 0 := congrArg Fin.val (f (h,x)).property
+  let T := {v : Representations ((p*q)*p) A ((p:ℤ)^2*m) // ¬PrimitiveAt p v.val}
+  let g (v : Triple (Fin p) × Representations q A m) : T :=
+    ⟨⟨(embed v.1.1 v.2.val.1, embed v.1.2.1 v.2.val.2.1, embed v.1.2.2 v.2.val.2.2),
+      (scaled_test p q A m v.1 v.2.val).mpr v.2.property⟩,by simp [PrimitiveAt,hzero]⟩
+  have inj {h k : Fin p} {x y : Fin q} (e : embed h x = embed k y) : (h,x) = (k,y) :=
+    f.injective (Subtype.ext e)
+  have bij : Function.Bijective g := by
+    constructor
+    · rintro ⟨⟨i,j,k⟩,⟨⟨a,b,c⟩,hv⟩⟩ ⟨⟨I,J,K⟩,⟨⟨u,v,w⟩,hz⟩⟩ h
+      have eq := congrArg (fun x : T => x.val.val) h
+      have ex := inj (congrArg Prod.fst eq)
+      have ey := inj (congrArg (fun z => z.2.1) eq)
+      have ez := inj (congrArg (fun z => z.2.2) eq)
+      cases ex; cases ey; cases ez; rfl
+    · rintro ⟨⟨⟨x,y,z⟩,hv⟩,ho⟩
+      simp only [PrimitiveAt,not_or,not_not] at ho
+      obtain ⟨⟨i,a⟩,hx⟩ := f.surjective ⟨x,Fin.ext ho.1⟩
+      obtain ⟨⟨j,b⟩,hy⟩ := f.surjective ⟨y,Fin.ext ho.2.1⟩
+      obtain ⟨⟨k,c⟩,hz⟩ := f.surjective ⟨z,Fin.ext ho.2.2⟩
+      have ex : embed i a = x := congrArg Subtype.val hx
+      have ey : embed j b = y := congrArg Subtype.val hy
+      have ez : embed k c = z := congrArg Subtype.val hz
+      subst x; subst y; subst z
+      exact ⟨((i,j,k),⟨(a,b,c),(scaled_test p q A m (i,j,k) (a,b,c)).mp hv⟩),rfl⟩
+  rw [← Nat.card_congr (Equiv.ofBijective g bij)]
+  simp [Triple,Nat.card_prod,pow_succ,mul_assoc]
+
+/-- Remove two levels at the singular origin; primitive solutions form
+the other, disjoint contribution. This also applies to the zero target. -/
+theorem count_square_multiple (p : ℕ) [Fact p.Prime] (hp : p ≠ 2)
+    (A m : ℤ) (hA : ¬ (p:ℤ) ∣ A) (r : ℕ) :
+    Nat.card (Representations (p^(r+2)) A ((p:ℤ)^2*m)) =
+      (p^2-1)*(p^2)^(r+1) + p^3*Nat.card (Representations (p^r) A m) := by
+  classical
+  have hd : (p:ℤ) ∣ (p:ℤ)^2*m := ⟨p*m,by ring⟩
+  have prim := count_primitive_at_divisor p hp A ((p:ℤ)^2*m) hA hd (r+1)
+  let : Fintype (Representations (p^(r+2)) A ((p:ℤ)^2*m)) :=
+    inferInstanceAs (Fintype {v : Fin _ × Fin _ × Fin _ // _})
+  let cond (v : Representations (p^(r+2)) A ((p:ℤ)^2*m)) := PrimitiveAt p v.val
+  rw [← Nat.card_congr (Equiv.sumCompl cond), Nat.card_sum, prim]
+  congr 1
+  change Nat.card {v : Representations (p^(r+2)) A ((p:ℤ)^2*m) // ¬ PrimitiveAt p v.val} = _
+  rw [show p^(r+2) = (p*p^r)*p by ring]
+  exact origin_count p (p^r) A m
+
+#print axioms count_square_multiple
+#print axioms count_primitive_at_divisor
+#print axioms count_exactly_once
 #print axioms count_good_powers
 #print axioms count_prime
 #print axioms count_at_unit
