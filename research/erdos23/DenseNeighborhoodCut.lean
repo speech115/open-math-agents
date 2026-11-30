@@ -4091,6 +4091,273 @@ theorem pentagon_three_retraction (ht : G.CliqueFree 3) (hn : Fintype.card V = 1
   exact ht _ (SimpleGraph.is3Clique_triple_iff.mpr
     ⟨xy,(mem_filter.mp hi).2,(mem_filter.mp hj).2⟩)
 
+/-- The number of ordered monochromatic edges internal to the model. -/
+def modelLoss {n : ℕ} (adj : Fin n → Fin n → Bool) (P : Finset (Fin n)) : ℕ :=
+  let square (S : Finset (Fin n)) := ∑ i ∈ S, ∑ j ∈ S, (adj i j).toNat
+  square P + square Pᶜ
+
+/-- Smallest extension cost for one root neighbor with attachment A. -/
+def attachmentCost {n : ℕ} (A P : Finset (Fin n)) : ℕ :=
+  min (A ∩ P).card (1 + (A ∩ Pᶜ).card)
+
+/-- Two cuts of a labeled residual suffice when their combined internal
+loss and the worst combined extension cost force one cut below the target.
+All costs internal to the residual count ordered edges. -/
+theorem two_cut_certificate (ht : G.CliqueFree 3) (v : V) {n : ℕ} (e : Fin n ↪ V)
+    (range_eq : univ.map e = (G.neighborFinset v)ᶜ.erase v)
+    (adj : Fin n → Fin n → Bool)
+    (model : ∀ i j, adj i j = true ↔ G.Adj (e i) (e j))
+    (P Q : Finset (Fin n)) (k b : ℕ)
+    (bound : ∀ A : Finset (Fin n), (∀ i ∈ A, ∀ j ∈ A, adj i j = false) →
+      attachmentCost A P + attachmentCost A Q ≤ k)
+    (combined : modelLoss adj P + modelLoss adj Q + 2*G.degree v*k < 4*(b+1)) :
+    ∃ c, loss G c ≤ 2*b := by
+  classical
+  let U := G.neighborFinset v
+  let A (x : V) := univ.filter (fun i => G.Adj x (e i))
+  have attach (x : V) (S : Finset (Fin n)) :
+      G.neighborFinset x ∩ S.map e = ((A x) ∩ S).map e := by
+    ext y
+    constructor
+    · rintro h
+      obtain ⟨i,hi,rfl⟩ := mem_map.mp (mem_inter.mp h).2
+      exact mem_map.mpr ⟨i,mem_inter.mpr ⟨mem_filter.mpr ⟨mem_univ _,(G.mem_neighborFinset x _).mp
+        (mem_inter.mp h).1⟩,hi⟩,rfl⟩
+    · rintro h
+      obtain ⟨i,hi,rfl⟩ := mem_map.mp h
+      exact mem_inter.mpr ⟨(G.mem_neighborFinset x _).mpr (mem_filter.mp (mem_inter.mp hi).1).2,
+        mem_map.mpr ⟨_,(mem_inter.mp hi).2,rfl⟩⟩
+  have unit (i j : Fin n) : arc G (e i) (e j) = (adj i j).toNat := by
+    cases h : adj i j
+    · simp [arc,show ¬ G.Adj (e i) (e j) from fun a => by simpa [h] using (model i j).mpr a]
+    · simp [arc,(model i j).mp h]
+  have square (S : Finset (Fin n)) :
+      rect G (S.map e) (S.map e) = ∑ i ∈ S, ∑ j ∈ S, (adj i j).toNat := by
+    unfold rect; simp_rw [sum_map,unit]
+  have extend (S : Finset (Fin n)) :
+      ∃ c, loss G c = modelLoss adj S + 2 * ∑ x ∈ U, attachmentCost (A x) S := by
+    have parts : S.map e ∪ Sᶜ.map e = (G.neighborFinset v)ᶜ.erase v := by
+      rw [← map_union,union_compl,range_eq]
+    have dis : Disjoint (S.map e) (Sᶜ.map e) := by
+      exact (disjoint_map e).mpr disjoint_compl_right
+    obtain ⟨c,hc⟩ := split_extension G ht v _ _ parts dis true
+    refine ⟨c,?_⟩
+    simp only [square,splitTerm,if_true,zero_add,attach,card_map] at hc
+    exact hc
+  have ind (x : V) (i : Fin n) (hi : i ∈ A x) (j : Fin n) (hj : j ∈ A x) :
+      adj i j = false := by
+    cases h : adj i j
+    · rfl
+    · exact False.elim (ht _ (SimpleGraph.is3Clique_triple_iff.mpr
+        ⟨(mem_filter.mp hi).2,(mem_filter.mp hj).2,(model i j).mp h⟩))
+  have sumBound := sum_le_sum (s := U) fun x _ => bound (A x) (ind x)
+  rw [sum_add_distrib] at sumBound
+  simp only [sum_const,Nat.nsmul_eq_mul,U,G.card_neighborFinset_eq_degree] at sumBound
+  obtain ⟨c,hc⟩ := extend P
+  obtain ⟨d,hd⟩ := extend Q
+  by_contra! bad
+  have hc' := bad c
+  have hd' := bad d
+  have evenC := loss_twice G c
+  have evenD := loss_twice G d
+  dsimp only [U] at hc hd
+  rw [Nat.mul_assoc] at combined
+  omega
+
+/-- The edges of the balanced blow-up of a five-cycle with two vertices
+per class. Each group of four indices enumerates the edges from one class
+to the next. -/
+def doubleEdge (h : Fin 20) : Fin 10 × Fin 10 :=
+  (Fin.ofNat 10 (h.val/4 + 5*(h.val%4/2)),
+   Fin.ofNat 10 ((h.val/4+1)%5 + 5*(h.val%2)))
+
+/-- Adjacency in the balanced pentagon with two specified edges removed. -/
+def puncturedDouble (r s : Fin 20) (i j : Fin 10) : Bool :=
+  let active := (i.val%5+1)%5 == j.val%5 || (j.val%5+1)%5 == i.val%5
+  let removed (h : Fin 20) :=
+    (i,j) == doubleEdge h || (j,i) == doubleEdge h
+  active && !(removed r || removed s)
+
+private def secondHole : Fin 5 → Fin 20 := ![4,8,2,17,3]
+
+private def firstCut : Fin 5 → Finset (Fin 10) :=
+  ![{4,7,9},{4,6,9},{3,6,8},{2,7,9},{2,4,7,9}]
+
+private def secondCut : Fin 5 → Finset (Fin 10) :=
+  ![{3,5,8},{0,5,8},{2,4,7},{3,6,8},{3,8}]
+
+set_option maxRecDepth 16000 in
+set_option maxHeartbeats 2400000 in
+private theorem double_cut_cost (t : Fin 5) :
+    ∀ A : Finset (Fin 10),
+      (∀ i ∈ A, ∀ j ∈ A, puncturedDouble 0 (secondHole t) i j = false) →
+      attachmentCost A (firstCut t) + attachmentCost A (secondCut t) ≤ 2 := by
+  fin_cases t <;> decide
+
+private theorem double_internal_cost (t : Fin 5) :
+    modelLoss (puncturedDouble 0 (secondHole t)) (firstCut t) +
+      modelLoss (puncturedDouble 0 (secondHole t)) (secondCut t) ≤ 26 := by
+  fin_cases t <;> decide
+
+
+-- Each entry gives a symmetry and a representative. The kernel checks the
+-- entire induced adjacency relation after relabeling, for all 190 pairs.
+-- For r < s the table index is choose(s,2) + r. Each code packs the
+-- representative, five fiber swaps, a reflection, and a rotation, in order
+-- from least significant to most significant.
+private def symmetryCode (r s : Fin 20) : ℕ :=
+  let codes : Array ℕ := #[
+    482,2,9,4,12,492,0,323,5,403,20,333,25,413,802,328,
+    10,408,15,322,329,338,30,418,35,324,332,812,1,11,6,16,
+    320,643,325,723,41,51,46,56,340,653,345,733,1122,21,31,26,
+    36,648,330,728,335,642,649,61,71,66,76,658,350,738,355,644,
+    652,1132,481,486,491,496,321,331,326,336,640,963,645,1043,501,506,
+    511,516,361,371,366,376,660,973,665,1053,1442,521,526,531,536,341,
+    351,346,356,968,650,1048,655,962,969,541,546,551,556,381,391,386,
+    396,978,670,1058,675,964,972,1452,480,485,8,18,801,806,811,816,
+    161,181,201,221,160,1283,180,1363,3,13,490,495,821,826,831,836,
+    166,186,206,226,165,1293,185,1373,162,500,505,88,98,841,846,851,
+    856,171,191,211,231,1288,170,1368,190,1282,169,83,93,510,515,861,
+    866,871,876,176,196,216,236,1298,175,1378,195,164,1292,172]
+  codes[s.val*(s.val-1)/2+r.val]?.getD 0
+
+private def representative (r s : Fin 20) : Fin 5 :=
+  Fin.ofNat 5 (symmetryCode r s)
+
+private def relabel (r s : Fin 20) (i : Fin 10) : Fin 10 :=
+  let h := symmetryCode r s / 5
+  let a := i.val%5
+  let c := (h/64 + (if h/32%2=1 then 5-a else a))%5
+  let b := (i.val/5 + ((h%32) >>> a)%2)%2
+  Fin.ofNat 10 (c+5*b)
+
+set_option maxRecDepth 16000 in
+set_option maxHeartbeats 4000000 in
+private theorem double_normalization (r s : Fin 20) (h : r < s) :
+    Function.Injective (relabel r s) ∧
+    ∀ i j, puncturedDouble 0 (secondHole (representative r s)) i j =
+      puncturedDouble r s (relabel r s i) (relabel r s j) := by
+  revert h
+  fin_cases r <;> decide +revert
+
+/-- Every choice of two missing edges in the balanced double pentagon
+gives the seventeen-edge bound, regardless of how the root neighbors
+attach to the ten residual vertices. -/
+theorem degree_eleven_pentagon_double (ht : G.CliqueFree 3) (v : V) (dv : G.degree v = 11)
+    (e : Fin 10 ↪ V) (range_eq : univ.map e = (G.neighborFinset v)ᶜ.erase v)
+    (r s : Fin 20) (rs : r < s)
+    (model : ∀ i j, puncturedDouble r s i j = true ↔ G.Adj (e i) (e j)) :
+    ∃ c, loss G c ≤ 34 := by
+  obtain ⟨inj,eq⟩ := double_normalization r s rs
+  let f : Fin 10 ↪ Fin 10 := ⟨relabel r s,inj⟩
+  let t := representative r s
+  have full : univ.map f = univ := by
+    ext j
+    obtain ⟨i,hi⟩ := (Finite.injective_iff_surjective.mp f.injective) j
+    simp [← hi]
+  apply two_cut_certificate G ht v (f.trans e) (by rw [← map_map,full,range_eq])
+    (puncturedDouble 0 (secondHole t)) (fun i j => (eq i j) ▸ model _ _)
+    (firstCut t) (secondCut t) 2 17 (double_cut_cost t)
+  have budget := double_internal_cost t
+  rw [dv]
+  omega
+
+private def doublePair : Fin 20 ↪ Sym2 (Fin 10) where
+  toFun h := s((doubleEdge h).1,(doubleEdge h).2)
+  inj' := by decide
+
+private def fiberIndex (i : Fin 10) : Fin 5 := Fin.ofNat 5 i.val
+
+private theorem balanced_model {W : Type*} [Fintype W] (H : SimpleGraph W)
+    (p : H →g SimpleGraph.cycleGraph 5) (two : ∀ i, Fintype.card {y : W // p y = i} = 2)
+    (he : H.edgeFinset.card = 18) :
+    ∃ (f : Fin 10 ≃ W) (r s : Fin 20), r < s ∧
+      ∀ i j, puncturedDouble r s i j = true ↔ H.Adj (f i) (f j) := by
+  classical
+  let pair (i : Fin 10) := (fiberIndex i,Fin.ofNat 2 (i.val/5))
+  have bij : Function.Bijective pair := by decide
+  let fibers (i : Fin 5) := (Fintype.equivFinOfCardEq (two i)).symm
+  let f := (Equiv.ofBijective pair bij).trans
+    (((Equiv.sigmaEquivProd (Fin 5) (Fin 2)).symm.trans
+      (Equiv.sigmaCongrRight fibers)).trans (Equiv.sigmaFiberEquiv p))
+  have pos (i : Fin 10) : p (f i) = fiberIndex i := (fibers (fiberIndex i) (pair i).2).2
+  let K := H.comap f
+  have count : K.edgeFinset.card = 18 := (SimpleGraph.Iso.comap f H).card_edgeFinset_eq.trans he
+  let L := univ.map doublePair
+  have allPairs : ∀ i j : Fin 10,
+      s(i,j) ∈ L ↔ (SimpleGraph.cycleGraph 5).Adj (fiberIndex i) (fiberIndex j) := by decide
+  have sub : K.edgeFinset ⊆ L := by
+    intro z hz
+    induction z using Sym2.inductionOn with
+    | _ i j =>
+      apply (allPairs i j).mpr
+      rw [← pos,← pos]
+      exact p.map_rel (show H.Adj (f i) (f j) from SimpleGraph.mem_edgeFinset.mp hz)
+  have countL : L.card = 20 := by simp [L]
+  let M := univ.filter (fun h : Fin 20 => doublePair h ∉ K.edgeFinset)
+  have diff : M.map doublePair = L \ K.edgeFinset := by
+    ext z
+    constructor
+    · intro hz
+      obtain ⟨i,hi,rfl⟩ := mem_map.mp hz
+      exact mem_sdiff.mpr ⟨mem_map.mpr ⟨i,mem_univ _,rfl⟩,(mem_filter.mp hi).2⟩
+    · intro hz
+      obtain ⟨i,_,rfl⟩ := mem_map.mp (mem_sdiff.mp hz).1
+      exact mem_map.mpr ⟨i,mem_filter.mpr ⟨mem_univ _,(mem_sdiff.mp hz).2⟩,rfl⟩
+  have countM := congrArg Finset.card diff
+  rw [card_map,card_sdiff_of_subset sub,countL,count] at countM
+  obtain ⟨a,b,ab,hole⟩ := card_eq_two.mp countM
+  obtain ⟨r,s,rs,holes⟩ : ∃ r s : Fin 20, r < s ∧ M = {r,s} := by
+    rcases lt_or_gt_of_ne ab with lt | gt
+    · exact ⟨a,b,lt,hole⟩
+    · exact ⟨b,a,gt,hole.trans (pair_comm _ _)⟩
+  rw [holes,map_insert,map_singleton] at diff
+  have active : ∀ i j : Fin 10,
+      ((i.val%5+1)%5 == j.val%5 || (j.val%5+1)%5 == i.val%5) = true ↔ s(i,j) ∈ L := by decide
+  have rm : ∀ (h : Fin 20) (i j : Fin 10),
+      ((i,j) == doubleEdge h || (j,i) == doubleEdge h) = true ↔ s(i,j) = doublePair h := by decide
+  refine ⟨f,r,s,rs,?_⟩
+  intro i j
+  have eq := Finset.ext_iff.mp diff s(i,j)
+  simp only [mem_insert,mem_singleton,mem_sdiff] at eq
+  change puncturedDouble r s i j = true ↔ K.Adj i j
+  rw [← SimpleGraph.mem_edgeSet,← SimpleGraph.mem_edgeFinset]
+  rw [puncturedDouble,Bool.and_eq_true,Bool.not_eq_true',Bool.or_eq_false_iff]
+  have ar := rm r i j
+  have as' := rm s i j
+  have ac := active i j
+  have inside := @sub s(i,j)
+  cases h₁ : ((i,j) == doubleEdge r || (j,i) == doubleEdge r) <;>
+    cases h₂ : ((i,j) == doubleEdge s || (j,i) == doubleEdge s) <;> grind
+
+/-- If the ten-vertex residual maps to a five-cycle with two vertices
+over each cycle vertex, the whole graph has a cut losing at most seventeen
+edges. This also covers edge counts other than eighteen. -/
+theorem degree_eleven_balanced_pentagon (ht : G.CliqueFree 3) (hn : Fintype.card V = 22)
+    (v : V) (dv : G.degree v = 11) :
+    let R := (G.neighborFinset v)ᶜ.erase v
+    let H := G.comap (Subtype.val : R → V)
+    (∃ p : H →g SimpleGraph.cycleGraph 5, ∀ i, Fintype.card {y : R // p y = i} = 2) →
+    ∃ c, loss G c ≤ 34 := by
+  classical
+  intro R H hom
+  by_cases he : H.edgeFinset.card = 18
+  swap
+  · exact degree_eleven_except_eighteen G ht hn v dv he
+  obtain ⟨p,two⟩ := hom
+  obtain ⟨f,r,s,rs,edges⟩ := balanced_model H p two he
+  let e := f.toEmbedding.trans (Function.Embedding.subtype (· ∈ R))
+  have cover : univ.map e = R := by
+    ext x
+    constructor
+    · intro hx
+      obtain ⟨i,_,rfl⟩ := mem_map.mp hx
+      exact (f i).property
+    · intro hx
+      obtain ⟨i,hi⟩ := f.surjective ⟨x,hx⟩
+      exact mem_map.mpr ⟨i,mem_univ _,congrArg Subtype.val hi⟩
+  exact degree_eleven_pentagon_double G ht v dv e cover r s rs edges
+
 end DenseNeighborhoodCut
 
 #print axioms DenseNeighborhoodCut.neighborhood_identity
@@ -4156,3 +4423,9 @@ end DenseNeighborhoodCut
 #print axioms DenseNeighborhoodCut.degree_eleven_pentagon_residual
 
 #print axioms DenseNeighborhoodCut.pentagon_three_retraction
+
+#print axioms DenseNeighborhoodCut.two_cut_certificate
+
+#print axioms DenseNeighborhoodCut.degree_eleven_pentagon_double
+
+#print axioms DenseNeighborhoodCut.degree_eleven_balanced_pentagon
