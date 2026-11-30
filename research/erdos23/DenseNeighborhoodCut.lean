@@ -1,5 +1,6 @@
 import Mathlib.Combinatorics.SimpleGraph.FiveWheelLike
 import Mathlib.Combinatorics.SimpleGraph.DegreeSum
+import Mathlib.Combinatorics.SimpleGraph.Extremal.Turan
 import Mathlib.Algebra.BigOperators.Ring.Finset
 import Mathlib.Tactic.Linarith
 import Mathlib.Tactic.IntervalCases
@@ -761,6 +762,359 @@ theorem fin22_from_96 (G : SimpleGraph (Fin 22)) (ht : G.CliqueFree 3)
   exact exactly_96 G ht (Fintype.card_fin 22) (by omega)
 
 
+/-- At order nine, eighteen triangle-free edges force bipartiteness. -/
+theorem dense_nine_bipartite (ht : G.CliqueFree 3) (hn : Fintype.card V = 9)
+    (hm : 18 ≤ G.edgeFinset.card) : ∃ c : V → Bool, ∀ x y, G.Adj x y → c x ≠ c y := by
+  classical
+  by_cases full : ∃ u v, G.Adj u v ∧ 9 ≤ G.degree u + G.degree v
+  · obtain ⟨u,v,uv,large⟩ := full
+    have dis := disjoint_neighborhoods G ht uv
+    have all : G.neighborFinset u ∪ G.neighborFinset v = univ := by
+      apply eq_univ_of_card _
+      rw [card_union_of_disjoint dis, G.card_neighborFinset_eq_degree, G.card_neighborFinset_eq_degree,hn]
+      have bound := card_le_univ (G.neighborFinset u ∪ G.neighborFinset v)
+      rw [card_union_of_disjoint dis,G.card_neighborFinset_eq_degree,G.card_neighborFinset_eq_degree,hn] at bound
+      omega
+    have cover (x : V) : G.Adj u x ∨ G.Adj v x := by
+      have h : x ∈ G.neighborFinset u ∪ G.neighborFinset v := all ▸ mem_univ x
+      simpa using h
+    refine ⟨fun x => decide (G.Adj u x),?_⟩
+    intro x y edge eq
+    have same : G.Adj u x ↔ G.Adj u y := by simpa using eq
+    by_cases ux : G.Adj u x
+    · exact ht _ (SimpleGraph.is3Clique_triple_iff.mpr ⟨ux,same.mp ux,edge⟩)
+    · exact ht _ (SimpleGraph.is3Clique_triple_iff.mpr
+        ⟨(cover x).resolve_left ux,(cover y).resolve_left (fun h => ux (same.mpr h)),edge⟩)
+  have bound {x y} (edge : G.Adj x y) : G.degree x + G.degree y ≤ 8 := by
+    have h : ¬ 9 ≤ G.degree x + G.degree y := fun z => full ⟨x,y,edge,z⟩
+    omega
+  have point (x : V) : score G x + G.degree x * G.degree x ≤ 8*G.degree x := by
+    have h := sum_le_sum (s := G.neighborFinset x) (fun y hy =>
+      bound ((G.mem_neighborFinset x y).mp hy))
+    simp only [sum_add_distrib,sum_const,Nat.nsmul_eq_mul,G.card_neighborFinset_eq_degree,← score_eq_sum] at h
+    rw [Nat.mul_comm 8]
+    omega
+  have lim := sum_le_sum (s := (univ : Finset V)) (fun x _ => point x)
+  rw [sum_add_distrib,sum_scores,← mul_sum] at lim
+  have tangent4 (x : V) : 8*G.degree x ≤ G.degree x * G.degree x + 16 := by
+    have sq := sq_nonneg ((G.degree x : ℤ)-4)
+    exact_mod_cast (show 8*(G.degree x : ℤ) ≤ (G.degree x : ℤ)*G.degree x + 16 by nlinarith)
+  have lower := sum_le_sum (s := (univ : Finset V)) (fun x _ => tangent4 x)
+  simp only [← mul_sum,sum_add_distrib,sum_const,card_univ,hn,Nat.nsmul_eq_mul] at lower
+  have ds := G.sum_degrees_eq_twice_card_edges
+  have sharp (x : V) := sharp_at tangent4 (by
+    simp only [← mul_sum,sum_add_distrib,sum_const,card_univ,hn,Nat.nsmul_eq_mul]
+    omega) x
+  have reg (x) : G.degree x = 4 := by
+    have e := sharp x
+    have small := hn ▸ G.degree_lt_card_verts x
+    generalize G.degree x = d at e small ⊢
+    interval_cases d <;> omega
+  have : Nonempty V := Fintype.card_pos_iff.mp (by omega)
+  have hc : G.Colorable 2 := SimpleGraph.colorable_of_cliqueFree_lt_minDegree ht (by
+    rw [hn]; exact G.le_minDegree_of_forall_le_degree 4 (fun x => (reg x).ge))
+  let c : G.Coloring Bool := hc.toColoring (by decide)
+  exact ⟨c,fun _ _ => c.valid⟩
+
+private noncomputable def rect (A B : Finset V) : ℕ := ∑ x ∈ A, ∑ y ∈ B, arc G x y
+
+omit [Fintype V] in
+private theorem rect_symm (A B : Finset V) : rect G A B = rect G B A := by
+  unfold rect
+  rw [sum_comm]
+  exact sum_congr rfl fun x _ => sum_congr rfl fun y _ => arc_symm G y x
+
+omit [Fintype V] in
+private theorem induced_rect (R : Finset V) :
+    rect G R R = 2 * (G.comap (Subtype.val : R → V)).edgeFinset.card := by
+  classical
+  let H := G.comap (Subtype.val : R → V)
+  calc
+    _ = ∑ x : R, ∑ y : R, arc G x y := by
+      unfold rect
+      rw [← Finset.sum_coe_sort R (fun x => ∑ y ∈ R, arc G x y)]
+      exact sum_congr rfl fun x _ => (Finset.sum_coe_sort R (arc G x)).symm
+    _ = ∑ x : R, H.degree x := by
+      apply sum_congr rfl; intro x _
+      exact arc_sum H x
+    _ = _ := H.sum_degrees_eq_twice_card_edges
+
+omit [Fintype V] in
+private theorem rect_independent (A : Finset V) (h : ∀ x ∈ A, ∀ y ∈ A, ¬ G.Adj x y) :
+    rect G A A = 0 := by
+  apply sum_eq_zero; intro x hx
+  apply sum_eq_zero; intro y hy
+  simp [arc,h x hx y hy]
+
+omit [Fintype V] in
+private theorem rect_partition (A B : Finset V) (dis : Disjoint A B)
+    (ha : rect G A A = 0) (hb : rect G B B = 0) :
+    rect G (A ∪ B) (A ∪ B) = 2 * rect G A B := by
+  have h : rect G (A ∪ B) (A ∪ B) =
+      rect G A A + rect G A B + (rect G B A + rect G B B) := by
+    unfold rect
+    simp_rw [sum_union dis]
+    rw [sum_add_distrib,sum_add_distrib]
+  rw [h,ha,hb,rect_symm G B A]
+  omega
+omit [Fintype V] in
+/-- At most two absent cross pairs can be concentrated in a single column
+or else every column already has at most one. -/
+private theorem orient_holes (P Q : Finset V)
+    (few : P.card * Q.card ≤ rect G P Q + 2) :
+    (∀ q ∈ Q, (P.filter (fun p => ¬ G.Adj p q)).card ≤ 1) ∨
+    (∀ p ∈ P, (Q.filter (fun q => ¬ G.Adj q p)).card ≤ 1) := by
+  classical
+  let F := (P ×ˢ Q).filter (fun z => ¬ G.Adj z.1 z.2)
+  have eq : rect G P Q + F.card = P.card * Q.card := by
+    have parts := (P ×ˢ Q).card_filter_add_card_filter_not (fun z => G.Adj z.1 z.2)
+    have edges : rect G P Q = ((P ×ˢ Q).filter (fun z => G.Adj z.1 z.2)).card := by
+      calc
+        _ = ∑ z ∈ P ×ˢ Q, (if G.Adj z.1 z.2 then 1 else 0) := (sum_product _ _ _).symm
+        _ = _ := by simp only [sum_boole,Nat.cast_id]
+    rw [edges]; simpa only [F,card_product] using parts
+  have cap : F.card ≤ 2 := by omega
+  by_cases good : ∀ q ∈ Q, (P.filter fun p => ¬ G.Adj p q).card ≤ 1
+  · exact Or.inl good
+  push Not at good
+  obtain ⟨q,hq,large⟩ := good
+  let C := P.filter (fun p => ¬ G.Adj p q)
+  have sub : C ×ˢ {q} ⊆ F := by
+    rintro ⟨x,y⟩ h
+    have ⟨cx,cy⟩ := mem_product.mp h
+    have ey : y = q := mem_singleton.mp cy
+    subst y
+    obtain ⟨px,non⟩ := mem_filter.mp cx
+    exact mem_filter.mpr ⟨mem_product.mpr ⟨px,hq⟩,non⟩
+  have equal : C ×ˢ {q} = F := eq_of_subset_of_card_le sub (by simp [C]; omega)
+  right
+  intro p hp
+  have single : Q.filter (fun y => ¬ G.Adj y p) ⊆ {q} := by
+    intro y hy
+    obtain ⟨qy,non⟩ := mem_filter.mp hy
+    have hit : (p,y) ∈ F := mem_filter.mpr ⟨mem_product.mpr ⟨hp,qy⟩,fun a => non a.symm⟩
+    rw [← equal] at hit
+    exact (mem_product.mp hit).2
+  simpa using card_le_card single
+
+private def monoGraph (c : V → Bool) : SimpleGraph V where
+  Adj x y := G.Adj x y ∧ c x = c y
+  symm := ⟨fun _ _ h => ⟨h.1.symm,h.2.symm⟩⟩
+  loopless := ⟨fun _ h => G.loopless.irrefl _ h.1⟩
+
+/-- Decompose the loss at a vertex into the loss on the vertices outside
+its closed neighborhood and the monochromatic edges incident to its neighbors. -/
+private theorem root_loss (ht : G.CliqueFree 3) (v : V) (c : V → Bool) :
+    let U := G.neighborFinset v
+    let R := Uᶜ.erase v
+    loss G c = rect (monoGraph G c) R R + 2*rect (monoGraph G c) U Uᶜ := by
+  classical
+  intro U R
+  let M := monoGraph G c
+  have vr : v ∉ R := notMem_erase _ _
+  have uv : v ∈ Uᶜ := by simp [U]
+  have er : insert v R = Uᶜ := insert_erase uv
+  have all (A B : Finset V) (dis : Disjoint A B) : rect M (A ∪ B) (A ∪ B) =
+      rect M A A + rect M B B + 2*rect M A B := by
+    have s := rect_symm M B A
+    unfold rect at *
+    simp_rw [sum_union dis]
+    rw [sum_add_distrib,sum_add_distrib]
+    omega
+  have uind : rect M U U = 0 := rect_independent M U (by
+    intro x hx y hy h
+    exact ht _ (SimpleGraph.is3Clique_triple_iff.mpr
+      ⟨(G.mem_neighborFinset v x).mp hx,(G.mem_neighborFinset v y).mp hy,h.1⟩))
+  have cell : rect M {v} R = 0 := by
+    unfold rect
+    rw [sum_singleton]
+    apply sum_eq_zero; intro x hx
+    have n : ¬ G.Adj v x := fun a => (mem_compl.mp (mem_erase.mp hx).2) ((G.mem_neighborFinset v x).mpr a)
+    simp [arc,M,monoGraph,n]
+  have solo : rect M {v} {v} = 0 := by simp [rect,arc]
+  have close := all {v} R (disjoint_singleton_left.mpr vr)
+  rw [singleton_union,er,solo,cell] at close
+  have total := all U Uᶜ disjoint_compl_right
+  rw [union_compl,uind] at total
+  have orig : loss G c = rect M univ univ := by
+    apply sum_congr rfl; intro x _
+    apply sum_congr rfl; intro y _
+    by_cases h : G.Adj x y ∧ c x = c y <;> simp [arc,monoGraph,M,h]
+  change loss G c = rect M R R + 2 * rect M U Uᶜ
+  omega
+
+private theorem sparse_root (ht : G.CliqueFree 3) (v : V)
+    (small : rect G ((G.neighborFinset v)ᶜ.erase v) ((G.neighborFinset v)ᶜ.erase v) ≤ 34) :
+    ∃ c, loss G c ≤ 34 := by
+  classical
+  let U := G.neighborFinset v
+  let R := Uᶜ.erase v
+  let c := fun x => decide (x ∈ U)
+  have hR (x) (hx : x ∈ R) : c x = false := by simp [c,mem_compl.mp (mem_erase.mp hx).2]
+  have a : rect (monoGraph G c) R R = rect G R R := by
+    apply sum_congr rfl; intro x hx
+    apply sum_congr rfl; intro y hy
+    simp [arc,monoGraph,hR x hx,hR y hy]
+  have b : rect (monoGraph G c) U Uᶜ = 0 := by
+    apply sum_eq_zero; intro x hx
+    apply sum_eq_zero; intro y hy
+    simp [arc,monoGraph,c,hx,mem_compl.mp hy]
+  have total := root_loss G ht v c
+  change loss G c = rect (monoGraph G c) R R + 2 * rect (monoGraph G c) U Uᶜ at total
+  rw [a,b] at total
+  change rect G R R ≤ 34 at small
+  exact ⟨c,by omega⟩
+
+private theorem extend_parts (ht : G.CliqueFree 3) (v : V) (P Q : Finset V)
+    (parts : P ∪ Q = (G.neighborFinset v)ᶜ.erase v) (dis : Disjoint P Q)
+    (pind : ∀ x ∈ P, ∀ y ∈ P, ¬ G.Adj x y) (qind : ∀ x ∈ Q, ∀ y ∈ Q, ¬ G.Adj x y)
+    (holes : ∀ q ∈ Q, (P.filter (fun p => ¬ G.Adj p q)).card ≤ 1) :
+    ∃ c, loss G c ≤ 2*G.degree v := by
+  classical
+  let U := G.neighborFinset v
+  let R := Uᶜ.erase v
+  let c := fun x => if x ∈ U then decide (∀ q ∈ Q, ¬ G.Adj x q) else decide (x = v ∨ x ∈ Q)
+  change P ∪ Q = R at parts
+  have inR {x} (h : x ∈ R) := mem_erase.mp h
+  have cp {x} (hx : x ∈ P) : c x = false := by
+    have h := inR (parts ▸ mem_union_left Q hx)
+    simp [c,mem_compl.mp h.2,h.1,disjoint_left.mp dis hx]
+  have cq {x} (hx : x ∈ Q) : c x = true := by
+    have h := inR (parts ▸ mem_union_right P hx)
+    simp [c,mem_compl.mp h.2,hx]
+  have cv : c v = true := by simp [c,U]
+  have residual : rect (monoGraph G c) R R = 0 := by
+    apply rect_independent
+    intro x hx y hy edge
+    have same := edge.2
+    rw [← parts] at hx hy
+    rcases mem_union.mp hx with ax | ax <;> rcases mem_union.mp hy with ay | ay
+    · exact pind x ax y ay edge.1
+    · rw [cp ax,cq ay] at same; contradiction
+    · rw [cq ax,cp ay] at same; contradiction
+    · exact qind x ax y ay edge.1
+  have row (x) (hx : x ∈ U) : (∑ y ∈ Uᶜ, arc (monoGraph G c) x y) ≤ 1 := by
+    rw [arc_on]
+    by_cases none : ∀ q ∈ Q, ¬ G.Adj x q
+    · have cx : c x = true := by simpa only [c,if_pos hx,decide_eq_true_eq] using none
+      have sub : (monoGraph G c).neighborFinset x ∩ Uᶜ ⊆ {v} := by
+        intro y hy
+        obtain ⟨my,uy⟩ := mem_inter.mp hy
+        have edge := ((monoGraph G c).mem_neighborFinset x y).mp my
+        by_contra nv
+        have ry : y ∈ R := mem_erase.mpr ⟨fun e => nv (mem_singleton.mpr e),uy⟩
+        rw [← parts] at ry
+        rcases mem_union.mp ry with py | qy
+        · have e := edge.2; rw [cx,cp py] at e; contradiction
+        · exact none y qy edge.1
+      simpa using card_le_card sub
+    · push Not at none
+      obtain ⟨q,hq,xq⟩ := none
+      have cx : c x = false := by
+        have n : ¬ ∀ q ∈ Q, ¬ G.Adj x q := fun h => h q hq xq
+        simp [c,hx,n]
+      apply le_trans _ (holes q hq)
+      apply card_le_card
+      intro y hy
+      obtain ⟨my,uy⟩ := mem_inter.mp hy
+      have edge := ((monoGraph G c).mem_neighborFinset x y).mp my
+      have cy := edge.2
+      rw [cx] at cy
+      have nv : y ≠ v := by rintro rfl; rw [cv] at cy; contradiction
+      have ry : y ∈ R := mem_erase.mpr ⟨nv,uy⟩
+      rw [← parts] at ry
+      rcases mem_union.mp ry with py | qy
+      · exact mem_filter.mpr ⟨py,fun yq => ht _ (SimpleGraph.is3Clique_triple_iff.mpr ⟨edge.1,xq,yq⟩)⟩
+      · rw [cq qy] at cy; contradiction
+  have cap : rect (monoGraph G c) U Uᶜ ≤ G.degree v := by
+    simpa [rect,U] using sum_le_sum row
+  have total := root_loss G ht v c
+  change loss G c = rect (monoGraph G c) R R + 2 * rect (monoGraph G c) U Uᶜ at total
+  rw [residual] at total
+  exact ⟨c,by omega⟩
+
+/-- A vertex of degree at least twelve suffices at every edge density.
+Its neighbors are independent. Outside its closed neighborhood, a sparse
+graph already meets the deletion budget; a dense graph on nine vertices
+is bipartite with at most two missing cross pairs. -/
+theorem high_degree_22 (ht : G.CliqueFree 3) (hn : Fintype.card V = 22)
+    (v : V) (large : 12 ≤ G.degree v) : ∃ c, loss G c ≤ 34 := by
+  classical
+  let U := G.neighborFinset v
+  let R := Uᶜ.erase v
+  have vu : v ∈ Uᶜ := by simp [U]
+  have size : R.card + G.degree v + 1 = 22 := by
+    change (Uᶜ.erase v).card + _ + 1 = _
+    rw [card_erase_of_mem vu,card_compl,hn]
+    have du : U.card = G.degree v := G.card_neighborFinset_eq_degree v
+    have less := G.degree_lt_card_verts v
+    rw [hn] at less
+    omega
+  by_cases small : rect G R R ≤ 34
+  · exact sparse_root G ht v small
+  let H := G.comap (Subtype.val : R → V)
+  have tri : H.CliqueFree 3 := by
+    intro s hs
+    obtain ⟨x,y,z,xy,xz,yz,_⟩ := SimpleGraph.is3Clique_iff.mp hs
+    exact ht _ (SimpleGraph.is3Clique_triple_iff.mpr
+      (show G.Adj x.val y.val ∧ G.Adj x.val z.val ∧ G.Adj y.val z.val from ⟨xy,xz,yz⟩))
+  have twice : rect G R R = 2*H.edgeFinset.card := induced_rect G R
+  have edges : 18 ≤ H.edgeFinset.card := by omega
+  have mant := SimpleGraph.CliqueFree.card_edgeFinset_le (r := 2) tri
+  dsimp only at mant
+  rw [Fintype.card_coe] at mant
+  have nine : R.card = 9 := by
+    by_contra wrong
+    have bound (n : ℕ) (h : n ≤ 8) :
+        (n ^ 2 - (n % 2) ^ 2) * (2 - 1) / (2 * 2) + (n % 2).choose 2 ≤ 16 := by
+      interval_cases n <;> decide
+    have cap := mant.trans (bound R.card (by omega))
+    omega
+  obtain ⟨d,proper⟩ := dense_nine_bipartite H tri (by rwa [Fintype.card_coe]) edges
+  let c (x : V) := if h : x ∈ R then d ⟨x,h⟩ else false
+  let P := R.filter (fun x => c x = false)
+  let Q := R.filter (fun x => c x = true)
+  have part : P ∪ Q = R := by
+    ext x; cases e : c x <;> simp [P,Q,e]
+  have dis : Disjoint P Q := by
+    apply disjoint_left.mpr
+    intro x px qx
+    have f := (mem_filter.mp px).2
+    have t := (mem_filter.mp qx).2
+    change c x = false at f
+    change c x = true at t
+    rw [f] at t; contradiction
+  have independent (b : Bool) : ∀ x ∈ R.filter (fun y => c y = b),
+      ∀ y ∈ R.filter (fun y => c y = b), ¬ G.Adj x y := by
+    intro x hx y hy xy
+    obtain ⟨rx,ex⟩ := mem_filter.mp hx
+    obtain ⟨ry,ey⟩ := mem_filter.mp hy
+    have ne := proper ⟨x,rx⟩ ⟨y,ry⟩ xy
+    exact ne (by simpa only [c,dif_pos rx,dif_pos ry] using ex.trans ey.symm)
+  have divided := rect_partition G P Q dis (rect_independent G P (independent false))
+    (rect_independent G Q (independent true))
+  rw [part] at divided
+  have enough : 18 ≤ rect G P Q := by omega
+  have sizes := card_union_of_disjoint dis
+  rw [part,nine] at sizes
+  have prod (a b : ℕ) (h : a+b = 9) : a*b ≤ 20 := by
+    have ha : a ≤ 9 := by omega
+    interval_cases a <;> simp_all <;> omega
+  have bound := prod P.card Q.card sizes.symm
+  have oriented := orient_holes G P Q (by omega)
+  have works : ∃ c, loss G c ≤ 2*G.degree v := by
+    rcases oriented with ok | ok
+    · exact extend_parts G ht v P Q part dis (independent false) (independent true) ok
+    · exact extend_parts G ht v Q P (by rw [union_comm]; exact part) dis.symm
+        (independent true) (independent false) ok
+  obtain ⟨cut,hc⟩ := works
+  exact ⟨cut,by omega⟩
+
+theorem fin22_high_degree (G : SimpleGraph (Fin 22)) (ht : G.CliqueFree 3) (v : Fin 22)
+    (degree : 12 ≤ G.degree v) : ∃ c : Fin 22 → Bool,
+      (∑ i, ∑ j, if G.Adj i j ∧ c i = c j then (1 : ℕ) else 0) ≤ 34 :=
+  high_degree_22 G ht (Fintype.card_fin 22) v degree
+
 end DenseNeighborhoodCut
 
 #print axioms DenseNeighborhoodCut.neighborhood_identity
@@ -779,3 +1133,6 @@ end DenseNeighborhoodCut
 #print axioms DenseNeighborhoodCut.cut_identity
 #print axioms DenseNeighborhoodCut.exactly_96
 #print axioms DenseNeighborhoodCut.fin22_from_96
+#print axioms DenseNeighborhoodCut.dense_nine_bipartite
+#print axioms DenseNeighborhoodCut.high_degree_22
+#print axioms DenseNeighborhoodCut.fin22_high_degree
