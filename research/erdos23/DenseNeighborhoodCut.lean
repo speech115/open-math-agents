@@ -1,3 +1,4 @@
+import Mathlib.Algebra.BigOperators.Fin
 import Mathlib.Combinatorics.SimpleGraph.CycleGraph
 import Mathlib.Combinatorics.SimpleGraph.FiveWheelLike
 import Mathlib.Combinatorics.SimpleGraph.DegreeSum
@@ -5552,6 +5553,479 @@ theorem degree_eleven_exterior_obstruction (ht : G.CliqueFree 3) (hn : Fintype.c
     exact nh ⟨p⟩
   exact ⟨by omega,h₆⟩
 
+
+/-- Neighbors in the eight-vertex Wagner graph. Labels 0 through 4 form a
+pentagon. Vertex 5 joins 0, 6 and 7, while 6 and 7 see the pairs (1,3)
+and (2,4) on the pentagon. -/
+def wagnerNeighbors : Fin 8 → Finset (Fin 8) :=
+  ![{1,4,5},{0,2,6},{1,3,7},{2,4,6},{0,3,7},{0,6,7},{1,3,5},{2,4,5}]
+
+/-- An edge-preserving copy of the Wagner graph. In a triangle-free host
+the edge conditions alone force an induced embedding. -/
+def ContainsWagner : Prop :=
+  ∃ g : Fin 8 → V, ∀ i j, j ∈ wagnerNeighbors i → G.Adj (g i) (g j)
+
+private def coreVertex (i : Fin 8) : Fin 10 := ⟨i.val,by omega⟩
+
+private def wagnerShell (A B : Finset (Fin 8)) (edge : Bool) (i j : Fin 10) : Bool :=
+  if hi : i.val < 8 then
+    let u : Fin 8 := ⟨i.val,hi⟩
+    if hj : j.val < 8 then decide (⟨j.val,hj⟩ ∈ wagnerNeighbors u)
+    else if j = 8 then decide (u ∈ A) else decide (u ∈ B)
+  else if hj : j.val < 8 then
+    let u : Fin 8 := ⟨j.val,hj⟩
+    if i = 8 then decide (u ∈ A) else decide (u ∈ B)
+  else decide (i ≠ j) && edge
+
+private def independentRow (a : Fin 33) : Finset (Fin 8) :=
+  (#[
+    ∅,{0},{1},{2},{0,2},{3},{0,3},{1,3},{4},
+    {1,4},{2,4},{5},{1,5},{2,5},{3,5},{1,3,5},{4,5},{1,4,5},
+    {2,4,5},{6},{0,6},{2,6},{0,2,6},{4,6},{2,4,6},{7},{0,7},
+    {1,7},{3,7},{0,3,7},{1,3,7},{6,7},{0,6,7}] : Array (Finset (Fin 8)))[a.val]!
+
+private theorem row_coverage (S : Finset (Fin 8)) (ind : ∀ i ∈ S, ∀ j ∈ S, j ∉ wagnerNeighbors i) :
+    ∃ a, S = independentRow a := by
+  decide +revert +kernel
+
+-- The nine representatives of the 176 labeled eighteen-edge extensions.
+private def wagnerRows : Fin 9 → Finset (Fin 8) × Finset (Fin 8) × Bool :=
+  ![({0,2},{1,3,5},true),
+    ({0,2},{1,4,5},true),
+    ({1,3},{2,4,5},true),
+    ({1,3},{0,2,6},true),
+    ({1,3,5},{1,3,5},false),
+    ({1,3,5},{1,4,5},false),
+    ({1,3,5},{2,4,5},false),
+    ({1,3,5},{0,2,6},false),
+    ({1,3,5},{2,4,6},false)]
+
+private def wagnerModel (k : Fin 9) :=
+  let rows := wagnerRows k
+  wagnerShell rows.1 rows.2.1 rows.2.2
+
+private def wagnerCuts : Fin 9 → CutWindow :=
+  ![⟨{1,3,5,8},{0,2,6,9},0,0⟩,
+    ⟨{0,2,6,9},{1,5,8},0,0⟩,
+    ⟨{2,4,5,8},{3,7,9},0,0⟩,
+    ⟨{0,2,6,8},{1,3,9},0,0⟩,
+    ⟨{1,3,5},{0,2,6,8,9},0,0⟩,
+    ⟨{0,2,6,7,8,9},{1,5},0,0⟩,
+    ⟨{0,2,6,7,8},{1,5},0,0⟩,
+    ⟨{0,2,6,8},{1,3,5,9},0,0⟩,
+    ⟨{2,4,6,8},{1,3,9},0,0⟩]
+
+private theorem wagner_cut_checks (k : Fin 9) :
+    let w := wagnerCuts k
+    let adj := wagnerModel k
+    checkAttachments w univ (presentPairs adj) = true ∧ modelLoss adj w.first + modelLoss adj w.second ≤ 26 := by
+  fin_cases k <;> decide +kernel
+
+private def wagnerRelabel (p : Fin 32) (i : Fin 10) : Fin 10 :=
+  let rows : Array (Fin 10 → Fin 10) := #[
+    ![0,1,2,3,4,5,6,7,8,9],
+    ![0,1,2,3,4,5,6,7,9,8],
+    ![0,4,3,2,1,5,7,6,8,9],
+    ![0,4,3,2,1,5,7,6,9,8],
+    ![1,0,4,7,2,6,5,3,8,9],
+    ![1,0,4,7,2,6,5,3,9,8],
+    ![1,2,7,4,0,6,3,5,8,9],
+    ![1,2,7,4,0,6,3,5,9,8],
+    ![2,1,0,5,7,3,6,4,8,9],
+    ![2,1,0,5,7,3,6,4,9,8],
+    ![2,7,5,0,1,3,4,6,8,9],
+    ![2,7,5,0,1,3,4,6,9,8],
+    ![3,4,0,5,6,2,7,1,8,9],
+    ![3,4,0,5,6,2,7,1,9,8],
+    ![3,6,5,0,4,2,1,7,8,9],
+    ![3,6,5,0,4,2,1,7,9,8],
+    ![4,0,1,6,3,7,5,2,8,9],
+    ![4,0,1,6,3,7,5,2,9,8],
+    ![4,3,6,1,0,7,2,5,8,9],
+    ![4,3,6,1,0,7,2,5,9,8],
+    ![5,6,3,2,7,0,1,4,8,9],
+    ![5,6,3,2,7,0,1,4,9,8],
+    ![5,7,2,3,6,0,4,1,8,9],
+    ![5,7,2,3,6,0,4,1,9,8],
+    ![6,3,4,7,5,1,2,0,8,9],
+    ![6,3,4,7,5,1,2,0,9,8],
+    ![6,5,7,4,3,1,0,2,8,9],
+    ![6,5,7,4,3,1,0,2,9,8],
+    ![7,2,1,6,5,4,3,0,8,9],
+    ![7,2,1,6,5,4,3,0,9,8],
+    ![7,5,6,1,2,4,0,3,8,9],
+    ![7,5,6,1,2,4,0,3,9,8]]
+  rows[p.val]! i
+
+private def wagnerEmbedding (p : Fin 32) : Fin 10 ↪ Fin 10 where
+  toFun := wagnerRelabel p
+  inj' := by fin_cases p <;> decide +kernel
+
+-- Each entry selects a representative and a permutation of its ten labels.
+private def wagnerCode (a b : Fin 33) : ℕ :=
+  let rows : Array (Array ℕ) := #[
+    #[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],
+    #[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],
+    #[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],
+    #[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],
+    #[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,32,0,0,0,0,0,0,0,0,0,0,0,0,40,0,0],
+    #[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],
+    #[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,34,2,0,0,0,0,0,44,0,0,0,0,0,0,0,0],
+    #[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,64,0,0,0,96,0,114,0,0,0,0,0,0,0,82],
+    #[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],
+    #[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,36,0,0,0,0,0,0,48,0,0,4],
+    #[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,66,0,0,0,0,0,0,0,0,0,0,0,0,0,98,102,0,70],
+    #[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],
+    #[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,104,0,94,0,0,0,0,72,0,0,126],
+    #[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,10,42,0,54],
+    #[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,14,0,46,0,0,0,0,0,0,0,52],
+    #[0,0,0,0,1,0,0,0,0,0,67,0,0,0,0,128,0,160,192,0,111,117,224,57,256,0,75,0,0,200,168,59,264],
+    #[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,76,0,0,0,0,0,0,108,90,0,122],
+    #[0,0,0,0,33,0,35,0,0,0,0,0,0,0,0,161,0,154,163,0,113,93,271,0,221,0,101,0,89,267,217,27,229],
+    #[0,0,0,0,0,0,3,65,0,0,0,0,0,0,0,193,0,162,130,0,79,0,204,0,172,0,107,61,119,226,258,63,261],
+    #[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],
+    #[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,110,0,112,78,0,0,0,0,0,0,0,0,0,0,0,80,0,0],
+    #[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,116,0,92,0,0,0,0,0,0,0,0,0,0,0,84,124,0,0],
+    #[0,0,0,0,0,0,0,97,0,37,0,0,105,0,15,225,77,270,205,0,0,0,142,0,167,0,0,39,87,212,275,0,165],
+    #[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,56,0,0,0,0,0,0,0,0,0,0,0,0,0,50,18,0,0],
+    #[0,0,0,0,0,0,45,115,0,0,0,0,95,0,47,257,0,220,173,0,0,0,166,0,134,0,69,7,121,262,230,0,197],
+    #[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],
+    #[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,74,0,100,106,0,0,0,0,0,68,0,0,0,0,0,0,0,0],
+    #[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,60,0,0,0,38,0,6,0,0,0,0,0,0,0,0],
+    #[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,88,118,0,0,0,86,0,120,0,0,0,0,0,0,0,0],
+    #[0,0,0,0,0,0,0,0,0,49,99,0,73,11,0,201,109,266,227,0,0,85,213,51,263,0,0,0,0,138,170,0,177],
+    #[0,0,0,0,41,0,0,0,0,0,103,0,0,43,0,169,91,216,259,0,81,125,274,19,231,0,0,0,0,171,146,0,209],
+    #[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,58,0,26,62,0,0,0,0,0,0,0,0,0,0,0,0,0,0],
+    #[0,0,0,0,0,0,0,83,0,5,71,0,127,55,53,265,123,228,260,0,0,0,164,0,196,0,0,0,0,176,208,0,132]]
+  (rows[a.val]!)[b.val]!
+
+set_option maxRecDepth 12000 in
+private theorem wagner_classification (a b : Fin 33) (edge : Bool)
+    (mass : (independentRow a).card + (independentRow b).card + edge.toNat = 6)
+    (separate : edge = true → Disjoint (independentRow a) (independentRow b)) :
+    let code := wagnerCode a b
+    let p := wagnerRelabel (Fin.ofNat 32 code)
+    ∀ i j, wagnerShell (independentRow a) (independentRow b) edge (p i) (p j) =
+      wagnerModel (Fin.ofNat 9 (code / 32)) i j := by
+  revert mass separate
+  fin_cases a <;> decide +revert +kernel
+
+omit [Fintype V] in
+private theorem wagner_faithful (ht : G.CliqueFree 3) (g : Fin 8 → V)
+    (edges : ∀ i j, j ∈ wagnerNeighbors i → G.Adj (g i) (g j)) :
+    Function.Injective g ∧ ∀ i j, G.Adj (g i) (g j) ↔ j ∈ wagnerNeighbors i := by
+  have paths : ∀ i j : Fin 8, i ≠ j → j ∈ wagnerNeighbors i ∨
+      ∃ a b, a ∈ wagnerNeighbors i ∧ b ∈ wagnerNeighbors a ∧ j ∈ wagnerNeighbors b := by decide
+  have two : ∀ i j : Fin 8, i ≠ j → j ∉ wagnerNeighbors i →
+      ∃ a, a ∈ wagnerNeighbors i ∧ a ∈ wagnerNeighbors j := by decide
+  constructor
+  · intro i j eq
+    by_contra ne
+    rcases paths i j ne with adj | ⟨a,b,ia,ab,bj⟩
+    · exact (edges _ _ adj).ne eq
+    · have bi := edges _ _ bj
+      rw [← eq] at bi
+      exact ht _ (SimpleGraph.is3Clique_triple_iff.mpr ⟨edges _ _ ia,bi.symm,edges _ _ ab⟩)
+  · intro i j
+    refine ⟨fun h => ?_,edges i j⟩
+    by_contra miss
+    obtain ⟨a,ia,ja⟩ := two i j (fun eq => h.ne (congrArg g eq)) miss
+    exact ht _ (SimpleGraph.is3Clique_triple_iff.mpr ⟨h,edges _ _ ia,edges _ _ ja⟩)
+
+private theorem extend_wagner_labels (hn : Fintype.card V = 10) (g : Fin 8 ↪ V) :
+    ∃ f : Fin 10 ≃ V, ∀ i, f (coreVertex i) = g i := by
+  classical
+  let U := univ.map g
+  have sz : Uᶜ.card = 2 := by rw [card_compl,hn]; simp [U]
+  obtain ⟨x,y,_,comp⟩ := card_eq_two.mp sz
+  let h (i : Fin 10) := if hi : i.val < 8 then g ⟨i.val,hi⟩ else if i = 8 then x else y
+  have first (i : Fin 8) : h (coreVertex i) = g i := by simp [h,coreVertex]
+  have onto : Function.Surjective h := by
+    intro z
+    by_cases hz : z ∈ U
+    · obtain ⟨i,_,rfl⟩ := mem_map.mp hz
+      exact ⟨_,first i⟩
+    · have outside := mem_compl.mpr hz
+      rw [comp] at outside
+      rcases mem_insert.mp outside with rfl | hy
+      · exact ⟨8,by simp [h]⟩
+      · obtain rfl := mem_singleton.mp hy
+        exact ⟨9,by simp [h]⟩
+  exact ⟨Equiv.ofBijective h ((Fintype.bijective_iff_surjective_and_card h).mpr
+    ⟨onto,by simp [hn]⟩),first⟩
+
+private theorem shell_mass (A B : Finset (Fin 8)) (edge : Bool) :
+    modelLoss (wagnerShell A B edge) univ = 2*(12+A.card+B.card+edge.toNat) := by
+  let adj := wagnerShell A B edge
+  have split (F : Fin 10 → ℕ) : (∑ i, F i) = (∑ i : Fin 8, F (coreVertex i)) + F 8 + F 9 := by
+    rw [Fin.sum_univ_castSucc,Fin.sum_univ_castSucc]
+    rfl
+  have csum (S : Finset (Fin 8)) : (∑ i : Fin 8, (decide (i ∈ S)).toNat) = S.card := by
+    have point (i : Fin 8) : (decide (i ∈ S)).toNat = (if i ∈ S then 1 else 0) := by
+      by_cases h : i ∈ S <;> simp [h]
+    simp_rw [point]
+    simp
+  have degree : ∀ i : Fin 8, (∑ j : Fin 8, (decide (j ∈ wagnerNeighbors i)).toNat) = 3 := by decide
+  have core (i : Fin 8) : (∑ j, (adj (coreVertex i) j).toNat) =
+      3+(decide (i ∈ A)).toNat+(decide (i ∈ B)).toNat := by
+    rw [split]
+    simpa [adj,wagnerShell,coreVertex,i.isLt] using congrArg
+      (fun n => n+(decide (i ∈ A)).toNat+(decide (i ∈ B)).toNat) (degree i)
+  have lastA : (∑ j, (adj 8 j).toNat) = A.card + edge.toNat := by
+    rw [split]; simpa [adj,wagnerShell,coreVertex] using congrArg (· + edge.toNat) (csum A)
+  have lastB : (∑ j, (adj 9 j).toNat) = B.card + edge.toNat := by
+    rw [split]; simpa [adj,wagnerShell,coreVertex] using congrArg (· + edge.toNat) (csum B)
+  unfold modelLoss
+  simp only [compl_univ,sum_empty,Nat.add_zero]
+  change (∑ i, ∑ j, (adj i j).toNat) = _
+  rw [split,lastA,lastB]
+  simp_rw [core]
+  rw [sum_add_distrib,sum_add_distrib,csum,csum]
+  simp
+  omega
+
+private theorem wagner_model (ht : G.CliqueFree 3) (hn : Fintype.card V = 10)
+    (he : G.edgeFinset.card = 18) (hw : ContainsWagner G) :
+    ∃ (f : Fin 10 ≃ V) (k : Fin 9), ∀ i j, wagnerModel k i j = true ↔ G.Adj (f i) (f j) := by
+  classical
+  obtain ⟨g,edges⟩ := hw
+  obtain ⟨inj,faithful⟩ := wagner_faithful G ht g edges
+  obtain ⟨f,first⟩ := extend_wagner_labels hn (⟨g,inj⟩ : Fin 8 ↪ V)
+  change ∀ i, f (coreVertex i) = g i at first
+  let K := G.comap f
+  let row (z : Fin 10) := univ.filter (fun i : Fin 8 => G.Adj (g i) (f z))
+  have indep (z : Fin 10) (i) (hi : i ∈ row z) (j) (hj : j ∈ row z) (ij : j ∈ wagnerNeighbors i) : False :=
+    ht _ (SimpleGraph.is3Clique_triple_iff.mpr ⟨edges i j ij,(mem_filter.mp hi).2,(mem_filter.mp hj).2⟩)
+  obtain ⟨a,ra⟩ := row_coverage (row 8) (indep 8)
+  obtain ⟨b,rb⟩ := row_coverage (row 9) (indep 9)
+  let edge := decide (G.Adj (f 8) (f 9))
+  let adj := wagnerShell (independentRow a) (independentRow b) edge
+  have criterion (i j : Fin 10) : adj i j = true ↔ G.Adj (f i) (f j) := by
+    have cases10 : ∀ k : Fin 10, (∃ u, k = coreVertex u) ∨ k = 8 ∨ k = 9 := by decide
+    unfold adj
+    rw [← ra,← rb]
+    rcases cases10 i with ⟨u,rfl⟩ | rfl | rfl <;> rcases cases10 j with ⟨w,rfl⟩ | rfl | rfl
+    · rw [first,first]
+      simp [wagnerShell,coreVertex]
+      exact decide_eq_true_iff.trans (faithful u w).symm
+    all_goals try rw [first]
+    all_goals simp [wagnerShell,coreVertex,row,edge,G.adj_comm]
+  have mass : (independentRow a).card + (independentRow b).card + edge.toNat = 6 := by
+    have point (i j : Fin 10) : (adj i j).toNat = arc K i j := by
+      by_cases h : G.Adj (f i) (f j)
+      · simp [arc,show K.Adj i j from h,(criterion i j).mpr h]
+      · have no : adj i j = false := by simpa using mt (criterion i j).mp h
+        simp [arc,show ¬ K.Adj i j from h,no]
+    have total : modelLoss adj univ = 2 * K.edgeFinset.card := by
+      unfold modelLoss
+      simp only [compl_univ,sum_empty,Nat.add_zero]
+      simp_rw [point,arc_sum]
+      exact K.sum_degrees_eq_twice_card_edges
+    have count : K.edgeFinset.card = 18 := (SimpleGraph.Iso.comap f G).card_edgeFinset_eq.trans he
+    rw [count] at total
+    have h := shell_mass (independentRow a) (independentRow b) edge
+    change modelLoss adj univ = _ at h
+    omega
+  have dis : edge = true → Disjoint (independentRow a) (independentRow b) := by
+    intro yes
+    rw [← ra,← rb]
+    exact disjoint_left.mpr fun i hi hj => ht _ (SimpleGraph.is3Clique_triple_iff.mpr
+      ⟨(mem_filter.mp hi).2,(mem_filter.mp hj).2,of_decide_eq_true yes⟩)
+  let c := wagnerCode a b
+  let p := wagnerEmbedding (Fin.ofNat 32 c)
+  let perm := Equiv.ofBijective p ((Fintype.bijective_iff_injective_and_card p).mpr ⟨p.injective,rfl⟩)
+  refine ⟨perm.trans f,Fin.ofNat 9 (c / 32),fun i j => ?_⟩
+  rw [← wagner_classification a b edge mass dis i j]
+  exact criterion (p i) (p j)
+
+/-- An eighteen-edge residual containing the eight-vertex Wagner graph
+admits a two-cut certificate. Other edge counts were settled separately. -/
+theorem degree_eleven_wagner (ht : G.CliqueFree 3) (hn : Fintype.card V = 22)
+    (v : V) (dv : G.degree v = 11) :
+    let R := (G.neighborFinset v)ᶜ.erase v
+    let H := G.comap (Subtype.val : R → V)
+    ContainsWagner H → ∃ c, loss G c ≤ 34 := by
+  classical
+  intro R H hw
+  by_cases he : H.edgeFinset.card = 18
+  swap
+  · exact degree_eleven_except_eighteen G ht hn v dv he
+  have ten : Fintype.card R = 10 := by
+    rw [Fintype.card_coe]
+    change ((G.neighborFinset v)ᶜ.erase v).card = 10
+    rw [card_erase_of_mem (by simp),card_compl,hn,G.card_neighborFinset_eq_degree,dv]
+  obtain ⟨f,k,model⟩ := wagner_model H (induced_tri G ht R) ten he hw
+  let e := f.toEmbedding.trans (Function.Embedding.subtype (· ∈ R))
+  have cover : univ.map e = R := by
+    ext y
+    constructor
+    · intro hy
+      obtain ⟨i,_,rfl⟩ := mem_map.mp hy
+      exact (f i).property
+    · intro hy
+      obtain ⟨i,hi⟩ := f.surjective ⟨y,hy⟩
+      exact mem_map.mpr ⟨i,mem_univ _,congrArg Subtype.val hi⟩
+  let w := wagnerCuts k
+  let adj := wagnerModel k
+  obtain ⟨checked,internal⟩ := wagner_cut_checks k
+  apply two_cut_certificate G ht v e cover adj model w.first w.second 2 17
+  · intro A ind
+    apply checked_attachment w A univ (presentPairs adj) (subset_univ _)
+    · intro e incl
+      obtain ⟨i,_,row⟩ := List.mem_flatMap.mp incl
+      obtain ⟨j,hj,rfl⟩ := List.mem_map.mp row
+      intro hi ha
+      have yes := (List.mem_filter.mp hj).2
+      simp only [Bool.and_eq_true] at yes
+      exact Bool.noConfusion (yes.2.symm.trans (ind i hi j ha))
+    · exact checked
+  · rw [dv]
+    change modelLoss adj w.first + modelLoss adj w.second ≤ 26 at internal
+    omega
+
+omit [Fintype V] in
+private theorem wagner_pattern (u : Fin 5 → V)
+    (ring : ∀ i j, (SimpleGraph.cycleGraph 5).Adj i j → G.Adj (u i) (u j))
+    (z x y : V) (z₀ : G.Adj z (u 0)) (zx : G.Adj z x) (zy : G.Adj z y)
+    (x₁ : G.Adj x (u 1)) (x₃ : G.Adj x (u 3))
+    (y₂ : G.Adj y (u 2)) (y₄ : G.Adj y (u 4)) : ContainsWagner G := by
+  refine ⟨![u 0,u 1,u 2,u 3,u 4,z,x,y],?_⟩
+  intro i j h
+  fin_cases i <;> fin_cases j <;> first
+    | exact False.elim ((by decide : ¬ _) h)
+    | exact ring _ _ (by decide)
+    | exact z₀ | exact z₀.symm | exact zx | exact zx.symm | exact zy | exact zy.symm
+    | exact x₁ | exact x₁.symm | exact x₃ | exact x₃.symm
+    | exact y₂ | exact y₂.symm | exact y₄ | exact y₄.symm
+
+/-- With four exterior edges there is exactly one vertex having a single
+pentagon neighbor. If neither possible color extends across that vertex,
+its two conflicting neighbors complete an eight-vertex Wagner graph. -/
+theorem pentagon_four_alternatives (ht : G.CliqueFree 3) (hn : Fintype.card V = 10)
+    (he : G.edgeFinset.card = 18) (f : SimpleGraph.Embedding (SimpleGraph.cycleGraph 5) G)
+    (four : pentagonExteriorEdges G f = 4) :
+    Nonempty (G →g SimpleGraph.cycleGraph 5) ∨ ContainsWagner G := by
+  classical
+  let O := ((univ : Finset (Fin 5)).map f.toEmbedding)ᶜ
+  let n (y : V) := (univ : Finset (Fin 5)).filter (fun i => G.Adj y (f i))
+  obtain ⟨_,_,_,_,deficit,profile⟩ := pentagon_profile G ht hn he f
+  change (∑ y ∈ O, (2 - (n y).card)) + 3 = pentagonExteriorEdges G f at deficit
+  rw [four] at deficit
+  have one : (∑ y ∈ O, (2 - (n y).card)) = 1 := by omega
+  have someShort : ∃ z ∈ O, (n z).card < 2 := by
+    by_contra! full
+    have zero : (∑ y ∈ O, (2 - (n y).card)) = 0 :=
+      sum_eq_zero (fun y hy => Nat.sub_eq_zero_of_le (full y hy))
+    omega
+  obtain ⟨z,hz,short⟩ := someShort
+  have split := sum_erase_add (f := fun y => 2 - (n y).card) O hz
+  rw [one] at split
+  have single : (n z).card = 1 := by omega
+  obtain ⟨i,zi⟩ := card_eq_one.mp single
+  have edge₀ : G.Adj z (f i) := (mem_filter.mp (show i ∈ n z by rw [zi]; simp)).2
+  have full (x : V) (ne : x ≠ z) : (n x).card = 2 := by
+    by_cases outside : x ∈ O
+    · have h := single_le_sum (f := fun y => 2-(n y).card) (fun _ _ => Nat.zero_le _)
+          (mem_erase.mpr ⟨ne,outside⟩ : x ∈ O.erase z)
+      have upper : (n x).card ≤ 2 := (profile x).1
+      omega
+    · have inside : x ∈ (univ : Finset (Fin 5)).map f.toEmbedding := by simpa [O] using outside
+      obtain ⟨j,_,rfl⟩ := mem_map.mp inside
+      have eq : n (f j) = (SimpleGraph.cycleGraph 5).neighborFinset j := by ext k; simp [n,f.map_rel_iff]
+      change (n (f j)).card = 2
+      rw [eq,SimpleGraph.card_neighborFinset_eq_degree]
+      exact SimpleGraph.cycleGraph_degree_three_le
+  let label (x : V) : Fin 5 := if h : x = z then i else Classical.choose ((profile x).2 (full x h))
+  have witness (x : V) (h : x ≠ z) : n x = {label x-1,label x+1} := by
+    simp only [label,dif_neg h]
+    exact (Classical.choose_spec ((profile x).2 (full x h))).1
+  have apart {x y : V} (xy : G.Adj x y) : Disjoint (n x) (n y) :=
+    disjoint_left.mpr fun k hk hj => ht _ (SimpleGraph.is3Clique_triple_iff.mpr
+      ⟨xy,(mem_filter.mp hk).2,(mem_filter.mp hj).2⟩)
+  by_cases good : ∃ q : Fin 5, ∀ x, G.Adj z x → (SimpleGraph.cycleGraph 5).Adj q (label x)
+  · obtain ⟨q,hq⟩ := good
+    refine Or.inl ⟨⟨fun x => if x=z then q else label x,?_⟩⟩
+    intro x y xy
+    by_cases hx : x=z
+    · subst x
+      simpa [xy.ne.symm] using hq y xy
+    by_cases hy : y=z
+    · subst y
+      simpa [hx] using (hq x xy.symm).symm
+    simp only [if_neg hx,if_neg hy]
+    have dis := apart xy
+    rw [witness x hx,witness y hy] at dis
+    have fullPairs : ∀ a b : Fin 5, Disjoint ({a-1,a+1} : Finset (Fin 5)) {b-1,b+1} →
+        (SimpleGraph.cycleGraph 5).Adj a b := by decide
+    exact fullPairs _ _ dis
+  push Not at good
+  obtain ⟨x,zx,badX⟩ := good (i-1)
+  obtain ⟨y,zy,badY⟩ := good (i+1)
+  have avoids (a : V) (za : G.Adj z a) : i ∉ ({label a-1,label a+1} : Finset (Fin 5)) := by
+    rw [← witness a za.ne.symm]
+    apply disjoint_left.mp (apart za)
+    simp [zi]
+  have leftFail : ∀ i j : Fin 5, i ∉ ({j-1,j+1} : Finset (Fin 5)) →
+      ¬ (SimpleGraph.cycleGraph 5).Adj (i-1) j → {j-1,j+1} = ({i+1,i+3} : Finset (Fin 5)) := by decide
+  have rightFail : ∀ i j : Fin 5, i ∉ ({j-1,j+1} : Finset (Fin 5)) →
+      ¬ (SimpleGraph.cycleGraph 5).Adj (i+1) j → {j-1,j+1} = ({i+2,i+4} : Finset (Fin 5)) := by decide
+  have X := (witness x zx.ne.symm).trans (leftFail i _ (avoids x zx) badX)
+  have Y := (witness y zy.ne.symm).trans (rightFail i _ (avoids y zy) badY)
+  have rotation : ∀ i a b : Fin 5, (SimpleGraph.cycleGraph 5).Adj a b →
+      (SimpleGraph.cycleGraph 5).Adj (i+a) (i+b) := by decide
+  apply Or.inr
+  apply wagner_pattern G (fun j => f (i+j)) (fun a b h => f.map_rel_iff.mpr (rotation i a b h)) z x y
+  · simpa using edge₀
+  · exact zx
+  · exact zy
+  · exact (mem_filter.mp (show i+1 ∈ n x by simp [X])).2
+  · exact (mem_filter.mp (show i+3 ∈ n x by simp [X])).2
+  · exact (mem_filter.mp (show i+2 ∈ n y by simp [Y])).2
+  · exact (mem_filter.mp (show i+4 ∈ n y by simp [Y])).2
+
+/-- Four edges among the five vertices outside any induced pentagon give
+the seventeen-deletion bound on the original twenty-two vertices. -/
+theorem degree_eleven_exterior_four (ht : G.CliqueFree 3) (hn : Fintype.card V = 22)
+    (v : V) (dv : G.degree v = 11) :
+    let R := (G.neighborFinset v)ᶜ.erase v
+    let H := G.comap (Subtype.val : R → V)
+    ∀ f : SimpleGraph.Embedding (SimpleGraph.cycleGraph 5) H,
+      pentagonExteriorEdges H f = 4 → ∃ c, loss G c ≤ 34 := by
+  classical
+  intro R H f four
+  by_cases he : H.edgeFinset.card = 18
+  swap
+  · exact degree_eleven_except_eighteen G ht hn v dv he
+  have ten : Fintype.card R = 10 := by
+    rw [Fintype.card_coe]
+    change ((G.neighborFinset v)ᶜ.erase v).card = 10
+    rw [card_erase_of_mem (by simp),card_compl,hn,G.card_neighborFinset_eq_degree,dv]
+  rcases pentagon_four_alternatives H (induced_tri G ht R) ten he f four with hom | core
+  · exact degree_eleven_pentagon_hom G ht hn v dv hom
+  · exact degree_eleven_wagner G ht hn v dv core
+
+/-- An outstanding degree-eleven obstruction contains no Wagner graph and
+every one of its induced pentagons leaves five or six exterior edges. -/
+theorem degree_eleven_exterior_five_or_six (ht : G.CliqueFree 3) (hn : Fintype.card V = 22)
+    (v : V) (dv : G.degree v = 11) :
+    let R := (G.neighborFinset v)ᶜ.erase v
+    let H := G.comap (Subtype.val : R → V)
+    (∃ c, loss G c ≤ 34) ∨ (H.edgeFinset.card = 18 ∧
+      Nonempty (SimpleGraph.Embedding (SimpleGraph.cycleGraph 5) H) ∧
+      ¬ Nonempty (H →g SimpleGraph.cycleGraph 5) ∧ ¬ ContainsWagner H ∧
+      ∀ f : SimpleGraph.Embedding (SimpleGraph.cycleGraph 5) H,
+        pentagonExteriorEdges H f = 5 ∨ pentagonExteriorEdges H f = 6) := by
+  classical
+  intro R H
+  by_cases cut : ∃ c, loss G c ≤ 34
+  · exact Or.inl cut
+  obtain ⟨he,cycle,nh,ext⟩ := (degree_eleven_exterior_obstruction G ht hn v dv).resolve_left cut
+  refine Or.inr ⟨he,cycle,nh,fun core => cut (degree_eleven_wagner G ht hn v dv core),fun f => ?_⟩
+  have bounds := ext f
+  change 4 ≤ pentagonExteriorEdges H f ∧ pentagonExteriorEdges H f ≤ 6 at bounds
+  have ne : pentagonExteriorEdges H f ≠ 4 := fun eq => cut (degree_eleven_exterior_four G ht hn v dv f eq)
+  omega
+
 end DenseNeighborhoodCut
 
 #print axioms DenseNeighborhoodCut.neighborhood_identity
@@ -5631,3 +6105,8 @@ end DenseNeighborhoodCut
 
 #print axioms DenseNeighborhoodCut.degree_eleven_pentagon_hom
 #print axioms DenseNeighborhoodCut.degree_eleven_exterior_obstruction
+
+#print axioms DenseNeighborhoodCut.degree_eleven_wagner
+#print axioms DenseNeighborhoodCut.pentagon_four_alternatives
+#print axioms DenseNeighborhoodCut.degree_eleven_exterior_four
+#print axioms DenseNeighborhoodCut.degree_eleven_exterior_five_or_six
