@@ -4192,12 +4192,12 @@ private theorem double_cut_cost (t : Fin 5) :
     ∀ A : Finset (Fin 10),
       (∀ i ∈ A, ∀ j ∈ A, puncturedDouble 0 (secondHole t) i j = false) →
       attachmentCost A (firstCut t) + attachmentCost A (secondCut t) ≤ 2 := by
-  fin_cases t <;> decide
+  fin_cases t <;> decide +kernel
 
 private theorem double_internal_cost (t : Fin 5) :
     modelLoss (puncturedDouble 0 (secondHole t)) (firstCut t) +
       modelLoss (puncturedDouble 0 (secondHole t)) (secondCut t) ≤ 26 := by
-  fin_cases t <;> decide
+  fin_cases t <;> decide +kernel
 
 
 -- Each entry gives a symmetry and a representative. The kernel checks the
@@ -4238,7 +4238,7 @@ private theorem double_normalization (r s : Fin 20) (h : r < s) :
     ∀ i j, puncturedDouble 0 (secondHole (representative r s)) i j =
       puncturedDouble r s (relabel r s i) (relabel r s j) := by
   revert h
-  fin_cases r <;> decide +revert
+  fin_cases r <;> decide +revert +kernel
 
 /-- Every choice of two missing edges in the balanced double pentagon
 gives the seventeen-edge bound, regardless of how the root neighbors
@@ -4644,6 +4644,372 @@ theorem degree_eleven_uneven_pentagon (ht : G.CliqueFree 3) (hn : Fintype.card V
   rw [← pos,← pos]
   exact p.map_rel (show H.Adj (f i) (f j) from edge)
 
+
+-- One representative per cyclic order up to rotation and reflection.
+private def profileWidth (t : Fin 16) : Fin 5 → ℕ :=
+  (#[
+    ![1,1,1,2,5],![1,1,2,2,4],![1,1,3,2,3],![1,2,1,3,3],
+    ![1,2,1,2,4],![1,1,1,3,4],![1,1,2,3,3],![1,1,2,4,2],
+    ![2,2,2,2,2],![1,2,2,2,3],![1,2,2,3,2],![1,1,1,1,6],
+    ![1,1,2,1,5],![1,1,3,1,4],![1,2,2,1,4],![1,2,3,1,3]] : Array (Fin 5 → ℕ))[t.val]!
+
+private def profileLabel (t : Fin 16) : Fin 10 → Fin 5 :=
+  (#[
+    ![0,1,2,3,3,4,4,4,4,4],![0,1,2,2,3,3,4,4,4,4],
+    ![0,1,2,2,2,3,3,4,4,4],![0,1,1,2,3,3,3,4,4,4],
+    ![0,1,1,2,3,3,4,4,4,4],![0,1,2,3,3,3,4,4,4,4],
+    ![0,1,2,2,3,3,3,4,4,4],![0,1,2,2,3,3,3,3,4,4],
+    ![0,0,1,1,2,2,3,3,4,4],![0,1,1,2,2,3,3,4,4,4],
+    ![0,1,1,2,2,3,3,3,4,4],![0,1,2,3,4,4,4,4,4,4],
+    ![0,1,2,2,3,4,4,4,4,4],![0,1,2,2,2,3,4,4,4,4],
+    ![0,1,1,2,2,3,4,4,4,4],![0,1,1,2,2,2,3,4,4,4]] : Array (Fin 10 → Fin 5))[t.val]!
+
+private def orient (r : Fin 10) (j : Fin 5) : Fin 5 :=
+  if r.val < 5 then Fin.ofNat 5 r.val + j else Fin.ofNat 5 r.val - j
+
+private def layout (t : Fin 16) (r : Fin 10) (i : Fin 10) : Fin 5 :=
+  if r.val < 5 then profileLabel t i - Fin.ofNat 5 r.val else Fin.ofNat 5 r.val - profileLabel t i
+
+private def profileGraph (t : Fin 16) := (SimpleGraph.cycleGraph 5).comap (profileLabel t)
+
+-- Rank the positions of the four separators among the nine gaps. Each
+-- entry selects the profile and the orientation, both checked below.
+private def profileCode (a b c d : ℕ) : ℕ :=
+  let table : Array ℕ := #[
+    11,0,12,140,128,5,1,4,71,13,14,132,141,129,133,117,6,3,
+    118,2,9,74,63,122,70,109,15,111,143,137,67,61,50,134,69,112,
+    7,116,113,102,10,106,95,121,66,97,90,105,89,8,73,62,57,58,
+    65,108,36,46,35,41,47,84,42,138,68,60,49,54,55,64,27,16,
+    28,124,21,17,20,29,30,125,101,22,19,18,25,79,93,31,127,77,
+    96,23,100,86,26,159,81,154,153,78,92,52,51,148,76,43,32,44,
+    37,33,45,85,38,34,157,80,39,150,145,156,59,48,53,149,144,75]
+  table[a+(a+b+1).choose 2+(a+b+c+2).choose 3+(a+b+c+d+3).choose 4]?.getD 0
+
+private theorem profile_lookup (a b c d e : Fin 6)
+    (total : a.val+b.val+c.val+d.val+e.val=5) :
+    let code := profileCode a.val b.val c.val d.val
+    ∀ j, (![a.val+1,b.val+1,c.val+1,d.val+1,e.val+1] : Fin 5 → ℕ) j =
+      profileWidth (Fin.ofNat 16 code) (orient (Fin.ofNat 10 (code/16)) j) := by
+  revert total
+  fin_cases a <;> decide +revert +kernel
+
+private def smallProfile (t : Fin 5) : Fin 16 := ⟨t.val,by omega⟩
+
+private def holeEnds (t : Fin 5) (h : Fin 19) : Fin 10 × Fin 10 :=
+  let rows : Array (Array (Fin 10 × Fin 10)) := #[
+    #[
+    (0,1),(0,5),(0,6),(0,7),(0,8),(0,9),(1,2),(2,3),
+    (2,4),(3,5),(3,6),(3,7),(3,8),(3,9),(4,5),(4,6),
+    (4,7),(4,8),(4,9)],
+    #[
+    (0,1),(0,6),(0,7),(0,8),(0,9),(1,2),(1,3),(2,4),
+    (2,5),(3,4),(3,5),(4,6),(4,7),(4,8),(4,9),(5,6),
+    (5,7),(5,8),(5,9)],
+    #[
+    (0,1),(0,7),(0,8),(0,9),(1,2),(1,3),(1,4),(2,5),
+    (2,6),(3,5),(3,6),(4,5),(4,6),(5,7),(5,8),(5,9),
+    (6,7),(6,8),(6,9)],
+    #[
+    (0,1),(0,2),(0,7),(0,8),(0,9),(1,3),(2,3),(3,4),
+    (3,5),(3,6),(4,7),(4,8),(4,9),(5,7),(5,8),(5,9),
+    (6,7),(6,8),(6,9)]]
+  (rows[t.val]?.getD #[])[h.val]?.getD (0,0)
+
+private def smallCuts (t : Fin 5) (h : Fin 19) : CutWindow :=
+  let rows : Array (Array CutWindow) := #[
+    #[
+    ⟨{0,1,3,4},{0,1,3,4},0,0⟩,⟨{0,1,3,4},{0,1,3,4},0,0⟩,⟨{0,1,3,4},{0,1,3,4},0,0⟩,
+    ⟨{0,1,3,4},{0,1,3,4},0,0⟩,⟨{0,1,3,4},{0,1,3,4},0,0⟩,⟨{0,1,3,4},{0,1,3,4},0,0⟩,
+    ⟨{1,2,5,6,7,8,9},{1,2,5,6,7,8,9},0,0⟩,⟨{0,1,3,4},{1,5,6,7,8,9},0,0⟩,⟨{0,1,3,4},{1,5,6,7,8,9},0,0⟩,
+    ⟨{0,3,4},{2,5,6,7,8,9},0,0⟩,⟨{0,3,4},{2,5,6,7,8,9},0,0⟩,⟨{0,3,4},{2,5,6,7,8,9},0,0⟩,
+    ⟨{0,3,4},{2,5,6,7,8,9},0,0⟩,⟨{0,3,4},{2,5,6,7,8,9},0,0⟩,⟨{0,3,4},{2,5,6,7,8,9},0,0⟩,
+    ⟨{0,3,4},{2,5,6,7,8,9},0,0⟩,⟨{0,3,4},{2,5,6,7,8,9},0,0⟩,⟨{0,3,4},{2,5,6,7,8,9},0,0⟩,
+    ⟨{0,3,4},{2,5,6,7,8,9},0,0⟩],
+    #[
+    ⟨{0,1,4,5},{0,1,4,5},0,0⟩,⟨{0,1,4,5},{0,1,4,5},0,0⟩,⟨{0,1,4,5},{0,1,4,5},0,0⟩,
+    ⟨{0,1,4,5},{0,1,4,5},0,0⟩,⟨{0,1,4,5},{0,1,4,5},0,0⟩,⟨{0,1,4,5},{0,1,4,5},0,0⟩,
+    ⟨{0,1,4,5},{0,1,4,5},0,0⟩,⟨{0,1,4,5},{1,3,6,7,8,9},0,0⟩,⟨{0,1,4,5},{1,3,6,7,8,9},0,0⟩,
+    ⟨{0,1,4,5},{1,2,6,7,8,9},0,0⟩,⟨{0,1,4,5},{1,2,6,7,8,9},0,0⟩,⟨{0,4,5},{2,6,7,8,9},0,0⟩,
+    ⟨{0,4,5},{2,6,7,8,9},0,0⟩,⟨{0,4,5},{2,6,7,8,9},0,0⟩,⟨{0,4,5},{2,6,7,8,9},0,0⟩,
+    ⟨{0,4,5},{2,6,7,8,9},0,0⟩,⟨{0,4,5},{2,6,7,8,9},0,0⟩,⟨{0,4,5},{2,6,7,8,9},0,0⟩,
+    ⟨{0,4,5},{2,6,7,8,9},0,0⟩],
+    #[
+    ⟨{0,1,5,6},{0,1,5,6},0,0⟩,⟨{0,1,5,6},{0,1,5,6},0,0⟩,⟨{0,1,5,6},{0,1,5,6},0,0⟩,
+    ⟨{0,1,5,6},{0,1,5,6},0,0⟩,⟨{0,1,5,6},{0,1,5,6},0,0⟩,⟨{0,1,5,6},{0,1,5,6},0,0⟩,
+    ⟨{0,1,5,6},{0,1,5,6},0,0⟩,⟨{1,5,6},{1,3,4,7,8,9},0,0⟩,⟨{1,5,6},{1,3,4,7,8,9},0,0⟩,
+    ⟨{1,5,6},{1,2,4,7,8,9},0,0⟩,⟨{1,5,6},{1,2,4,7,8,9},0,0⟩,⟨{1,5,6},{1,2,3,7,8,9},0,0⟩,
+    ⟨{1,5,6},{1,2,3,7,8,9},0,0⟩,⟨{0,5,6},{0,2,3,4,8,9},0,0⟩,⟨{0,5,6},{0,2,3,4,7,9},0,0⟩,
+    ⟨{0,5,6},{0,2,3,4,7,8},0,0⟩,⟨{0,5,6},{0,2,3,4,8,9},0,0⟩,⟨{0,5,6},{0,2,3,4,7,9},0,0⟩,
+    ⟨{0,5,6},{0,2,3,4,7,8},0,0⟩],
+    #[
+    ⟨{0,3,4},{2,3,7,8,9},0,0⟩,⟨{0,3,4},{1,3,7,8,9},0,0⟩,⟨{0,1,4,5,6},{0,3,7},0,0⟩,
+    ⟨{0,1,4,5,6},{0,3,8},0,0⟩,⟨{0,1,4,5,6},{0,3,9},0,0⟩,⟨{0,3,4},{1,3,7,8,9},0,0⟩,
+    ⟨{0,3,4},{2,3,7,8,9},0,0⟩,⟨{0,3,4},{1,3,7,8,9},0,0⟩,⟨{0,3,5},{1,3,7,8,9},0,0⟩,
+    ⟨{0,3,6},{1,3,7,8,9},0,0⟩,⟨{0,3,5},{1,3,7,8,9},0,0⟩,⟨{0,3,5},{1,3,7,8,9},0,0⟩,
+    ⟨{0,3,5},{1,3,7,8,9},0,0⟩,⟨{0,3,4},{1,3,7,8,9},0,0⟩,⟨{0,3,4},{1,3,7,8,9},0,0⟩,
+    ⟨{0,3,4},{1,3,7,8,9},0,0⟩,⟨{0,3,4},{1,3,7,8,9},0,0⟩,⟨{0,3,4},{1,3,7,8,9},0,0⟩,
+    ⟨{0,3,4},{1,3,7,8,9},0,0⟩],
+    #[
+    ⟨{0,3,4},{1,3,6,7,8,9},0,0⟩]]
+  (rows[t.val]!)[if t.val=4 then 0 else h.val]!
+
+private def holeSet (t : Fin 5) (h : Fin 19) : Finset (Sym2 (Fin 10)) :=
+  if t.val = 4 then ∅ else {s((holeEnds t h).1,(holeEnds t h).2)}
+
+private def smallAdj (t : Fin 5) (h : Fin 19) (i j : Fin 10) : Bool :=
+  decide ((SimpleGraph.cycleGraph 5).Adj (profileLabel (smallProfile t) i)
+    (profileLabel (smallProfile t) j) ∧ s(i,j) ∉ holeSet t h)
+
+private def presentPairs (adj : Fin 10 → Fin 10 → Bool) : List (Fin 10 × Fin 10) :=
+  (List.finRange 10).flatMap fun i =>
+    ((List.finRange 10).filter fun j => decide (i < j) && adj i j).map fun j => (i,j)
+
+set_option maxHeartbeats 3000000 in
+set_option maxRecDepth 16000 in
+private theorem small_cut_checks (t : Fin 5) (h : Fin 19) :
+    let w := smallCuts t h
+    let adj := smallAdj t h
+    checkAttachments w univ (presentPairs adj) = true ∧ modelLoss adj w.first + modelLoss adj w.second ≤ 16 := by
+  fin_cases t <;> decide +revert +kernel
+
+private def profileEdges (t : Fin 16) : Finset (Sym2 (Fin 10)) :=
+  ((univ : Finset (Fin 10 × Fin 10)).filter (fun z => (SimpleGraph.cycleGraph 5).Adj
+    (profileLabel t z.1) (profileLabel t z.2))).image (fun z => s(z.1,z.2))
+
+private theorem profile_mem (t : Fin 16) (i j : Fin 10) :
+    s(i,j) ∈ profileEdges t ↔ (profileGraph t).Adj i j := by
+  constructor
+  · intro z
+    obtain ⟨⟨x,y⟩,h,eq⟩ := mem_image.mp z
+    have xy : (profileGraph t).Adj x y := (mem_filter.mp h).2
+    change s(x,y) = s(i,j) at eq
+    rcases Sym2.eq_iff.mp eq with ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩
+    · exact xy
+    · exact xy.symm
+  · exact fun h => mem_image.mpr ⟨(i,j),mem_filter.mpr ⟨mem_univ _,h⟩,rfl⟩
+
+private theorem profile_edges_eq (t : Fin 16) [Fintype (profileGraph t).edgeSet] :
+    (profileGraph t).edgeFinset = profileEdges t := by
+  ext z
+  induction z using Sym2.inductionOn with
+  | _ i j => exact (SimpleGraph.mem_edgeFinset.trans ((profileGraph t).mem_edgeSet)).trans (profile_mem t i j).symm
+
+private theorem small_model (t : Fin 5) (K : SimpleGraph (Fin 10))
+    (sub : K ≤ profileGraph (smallProfile t)) (he : K.edgeFinset.card = 18) :
+    ∃ h : Fin 19, ∀ i j, smallAdj t h i j = true ↔ K.Adj i j := by
+  classical
+  let T := profileGraph (smallProfile t)
+  let D := profileEdges (smallProfile t) \ K.edgeFinset
+  have subset : K.edgeFinset ⊆ profileEdges (smallProfile t) :=
+    (SimpleGraph.edgeFinset_mono sub).trans (profile_edges_eq _).le
+  have template : ∀ z : Fin 5, (profileEdges (smallProfile z)).card =
+      (if z.val = 4 then 18 else 19) := by decide +kernel
+  have count : D.card = (if t.val = 4 then 18 else 19) - 18 := by
+    rw [card_sdiff_of_subset subset,he,template]
+  obtain ⟨h,holes⟩ : ∃ h : Fin 19, D = holeSet t h := by
+    by_cases full : t.val = 4
+    · refine ⟨0,?_⟩
+      simpa [holeSet,full] using card_eq_zero.mp (by simpa [full] using count : D.card = 0)
+    · obtain ⟨z,hz⟩ := card_eq_one.mp (by simpa [full] using count : D.card = 1)
+      have member : z ∈ profileEdges (smallProfile t) := (mem_sdiff.mp (show z ∈ D from hz ▸ mem_singleton_self _)).1
+      have cover : ∀ a : Fin 5, a.val ≠ 4 → ∀ z ∈ profileEdges (smallProfile a),
+          ∃ h : Fin 19, {z} = holeSet a h := by decide +kernel
+      obtain ⟨h,eq⟩ := cover t full z member
+      exact ⟨h,hz.trans eq⟩
+  refine ⟨h,fun i j => ?_⟩
+  have inT : s(i,j) ∈ profileEdges (smallProfile t) ↔ T.Adj i j := profile_mem _ _ _
+  have inK : s(i,j) ∈ K.edgeFinset ↔ K.Adj i j := SimpleGraph.mem_edgeFinset.trans K.mem_edgeSet
+  have diff : s(i,j) ∈ holeSet t h ↔ s(i,j) ∈ profileEdges (smallProfile t) ∧ s(i,j) ∉ K.edgeFinset := by
+    rw [← holes]; exact mem_sdiff
+  unfold smallAdj
+  rw [decide_eq_true_iff]
+  change (T.Adj i j ∧ _) ↔ K.Adj i j
+  have := @subset s(i,j)
+  rw [← inT,← inK,diff]
+  tauto
+
+private theorem fiber_profile {W : Type*} [Fintype W] (p : W → Fin 5) (surj : Function.Surjective p)
+    (ten : Fintype.card W = 10) :
+    ∃ t r, ∀ j, Fintype.card {y : W // p y = j} = profileWidth t (orient r j) := by
+  classical
+  let n (j : Fin 5) := Fintype.card {y : W // p y = j}
+  have pos (j : Fin 5) : 0 < n j := by
+    obtain ⟨y,h⟩ := surj j
+    exact Fintype.card_pos_iff.mpr ⟨⟨y,h⟩⟩
+  have mass : ∑ j, n j = 10 := by
+    rw [← Fintype.card_sigma]
+    exact (Fintype.card_congr (Equiv.sigmaFiberEquiv p)).trans ten
+  have expand : ∀ f : Fin 5 → ℕ, (∑ j, f j) = f 0+f 1+f 2+f 3+f 4 := by
+    intro f
+    rw [show (univ : Finset (Fin 5)) = {0,1,2,3,4} by decide]
+    simp [Nat.add_assoc]
+  rw [expand] at mass
+  have hs0 := pos 0
+  have hs1 := pos 1
+  have hs2 := pos 2
+  have hs3 := pos 3
+  have hs4 := pos 4
+  have bound (j : Fin 5) : n j - 1 < 6 := by
+    have hs : ∀ i : Fin 5, i=0 ∨ i=1 ∨ i=2 ∨ i=3 ∨ i=4 := by decide
+    rcases hs j with rfl | rfl | rfl | rfl | rfl <;> omega
+  let x (j : Fin 5) : Fin 6 := ⟨n j - 1,bound j⟩
+  have hv (j : Fin 5) : (x j).val+1 = n j := by dsimp only [x]; have := pos j; omega
+  have total : (x 0).val+(x 1).val+(x 2).val+(x 3).val+(x 4).val=5 := by
+    dsimp only [x]; omega
+  have eq := profile_lookup (x 0) (x 1) (x 2) (x 3) (x 4) total
+  have pack : (![(x 0).val+1,(x 1).val+1,(x 2).val+1,(x 3).val+1,(x 4).val+1] : Fin 5 → ℕ) = n := by
+    funext j; fin_cases j <;> apply hv
+  dsimp only at eq
+  rw [pack] at eq
+  exact ⟨_,_,eq⟩
+
+private theorem classified_pentagon_eighteen (ht : G.CliqueFree 3) (hn : Fintype.card V = 22)
+    (v : V) (dv : G.degree v = 11) :
+    let R := (G.neighborFinset v)ᶜ.erase v
+    let H := G.comap (Subtype.val : R → V)
+    H.edgeFinset.card = 18 → ∀ p : H →g SimpleGraph.cycleGraph 5, Function.Surjective p →
+    let n (j : Fin 5) := Fintype.card {y : R // p y = j}
+    (∃ c, loss G c ≤ 30) ∨ (∑ j, n j * n (j+1)) = 21 ∨
+      (∀ j, n j = 2) ∨ ∃ a b : Fin 5, a ≠ b ∧ ∀ j, n j = (if j=a then 3 else if j=b then 1 else 2) := by
+  classical
+  intro R H he p surj n
+  have ten : Fintype.card R = 10 := by
+    rw [Fintype.card_coe]
+    change ((G.neighborFinset v)ᶜ.erase v).card = 10
+    rw [card_erase_of_mem (by simp),card_compl,hn,G.card_neighborFinset_eq_degree,dv]
+  obtain ⟨t,r,mass⟩ := fiber_profile p surj ten
+  by_cases big : 5 ≤ t.val ∧ t.val < 8
+  · right; left
+    dsimp only [n]
+    simp_rw [mass]
+    have known : ∀ (t : Fin 16) (r : Fin 10), 5 ≤ t.val ∧ t.val < 8 →
+        (∑ j : Fin 5, profileWidth t (orient r j) * profileWidth t (orient r (j+1))) = 21 := by decide +kernel
+    exact known t r big
+  by_cases balanced : t.val = 8
+  · have all : ∀ j, profileWidth 8 j = 2 := by decide
+    have eq : t = 8 := Fin.ext balanced
+    exact Or.inr (Or.inr (Or.inl (fun j => (mass j).trans (eq ▸ all _))))
+  by_cases uneven : t.val = 9 ∨ t.val = 10
+  · have all : ∀ (t : Fin 16) (r : Fin 10), t.val = 9 ∨ t.val = 10 →
+        ∃ a b : Fin 5, a ≠ b ∧ ∀ j, profileWidth t (orient r j) =
+          (if j=a then 3 else if j=b then 1 else 2) := by decide +kernel
+    obtain ⟨a,b,ab,eq⟩ := all t r uneven
+    exact Or.inr (Or.inr (Or.inr ⟨a,b,ab,fun j => (mass j).trans (eq j)⟩))
+  have sizes : ∀ (t : Fin 16) (r : Fin 10) (j : Fin 5),
+      Fintype.card {i : Fin 10 // layout t r i = j} = profileWidth t (orient r j) := by decide +kernel
+  let fibers (j : Fin 5) : {i // layout t r i = j} ≃ {y // p y = j} :=
+    Fintype.equivOfCardEq ((sizes t r j).trans (mass j).symm)
+  let f := (Equiv.sigmaFiberEquiv (layout t r)).symm.trans
+    ((Equiv.sigmaCongrRight fibers).trans (Equiv.sigmaFiberEquiv p))
+  have pos (i : Fin 10) : p (f i) = layout t r i := (fibers (layout t r i) ⟨i,rfl⟩).2
+  let K := H.comap f
+  have count : K.edgeFinset.card = 18 := (SimpleGraph.Iso.comap f H).card_edgeFinset_eq.trans he
+  have sub : K ≤ profileGraph t := by
+    have rotate : ∀ (r : Fin 10) (i j : Fin 5), (SimpleGraph.cycleGraph 5).Adj i j →
+        (SimpleGraph.cycleGraph 5).Adj (orient r i) (orient r j) := by decide
+    have inverse : ∀ (t : Fin 16) (r : Fin 10) (i : Fin 10), orient r (layout t r i) = profileLabel t i := by decide +kernel
+    intro i j h
+    have edge := rotate r _ _ (p.map_rel (show H.Adj (f i) (f j) from h))
+    rw [pos,pos,inverse,inverse] at edge
+    exact edge
+  have small : t.val < 5 := by
+    by_contra! ns
+    have last : 11 ≤ t.val := by omega
+    have thin : ∀ t : Fin 16, 11 ≤ t.val → (profileEdges t).card < 18 := by decide +kernel
+    have bound := card_le_card (SimpleGraph.edgeFinset_mono sub)
+    rw [count,profile_edges_eq] at bound
+    exact (thin t last).not_ge bound
+  let typ : Fin 5 := ⟨t.val,small⟩
+  obtain ⟨h,model⟩ := small_model typ K sub count
+  let w := smallCuts typ h
+  let adj := smallAdj typ h
+  obtain ⟨checked,internal⟩ := small_cut_checks typ h
+  have cap (A : Finset (Fin 10)) (ind : ∀ i ∈ A, ∀ j ∈ A, adj i j = false) :
+      attachmentCost A w.first + attachmentCost A w.second ≤ 2 := by
+    apply checked_attachment w A univ (presentPairs adj) (subset_univ _)
+    · intro e incl
+      obtain ⟨i,_,row⟩ := List.mem_flatMap.mp incl
+      obtain ⟨j,hj,rfl⟩ := List.mem_map.mp row
+      intro hi ha
+      have yes := (List.mem_filter.mp hj).2
+      simp only [Bool.and_eq_true] at yes
+      exact Bool.noConfusion (yes.2.symm.trans (ind i hi j ha))
+    · exact checked
+  let e := f.toEmbedding.trans (Function.Embedding.subtype (· ∈ R))
+  have cover : univ.map e = R := by
+    ext y
+    constructor
+    · intro hy
+      obtain ⟨i,_,rfl⟩ := mem_map.mp hy
+      exact (f i).property
+    · intro hy
+      obtain ⟨i,hi⟩ := f.surjective ⟨y,hy⟩
+      exact mem_map.mpr ⟨i,mem_univ _,congrArg Subtype.val hi⟩
+  left
+  apply two_cut_certificate G ht v e cover adj model w.first w.second 2 15 cap
+  rw [dv]
+  change modelLoss adj w.first + modelLoss adj w.second ≤ 16 at internal
+  omega
+
+/-- In the degree-eleven case, a pentagon homomorphism of the residual gives
+the required cut unless its complete five-part template has exactly 21 edges. -/
+theorem degree_eleven_pentagon_capacity (ht : G.CliqueFree 3) (hn : Fintype.card V = 22)
+    (v : V) (dv : G.degree v = 11) :
+    let R := (G.neighborFinset v)ᶜ.erase v
+    let H := G.comap (Subtype.val : R → V)
+    ∀ p : H →g SimpleGraph.cycleGraph 5,
+      (∃ c, loss G c ≤ 34) ∨
+      (∑ j : Fin 5, Fintype.card {y : R // p y = j} * Fintype.card {y : R // p y = j+1}) = 21 := by
+  classical
+  intro R H p
+  by_cases he : H.edgeFinset.card = 18
+  swap
+  · exact Or.inl (degree_eleven_except_eighteen G ht hn v dv he)
+  by_cases surj : Function.Surjective p
+  swap
+  · unfold Function.Surjective at surj
+    push Not at surj
+    obtain ⟨z,avoids⟩ := surj
+    have color : ∀ z : Fin 5, ∃ c : Fin 5 → Fin 2,
+        ∀ i j, i ≠ z → j ≠ z → (SimpleGraph.cycleGraph 5).Adj i j → c i ≠ c j := by decide +kernel
+    obtain ⟨c,hc⟩ := color z
+    exact Or.inl (degree_eleven_bipartite_residual G ht hn v dv
+      ⟨SimpleGraph.Coloring.mk (fun y => c (p y)) (fun {x y} h => hc _ _ (avoids x) (avoids y) (p.map_rel h))⟩)
+  rcases classified_pentagon_eighteen G ht hn v dv he p surj with cut | full | balanced | uneven
+  · obtain ⟨c,hc⟩ := cut
+    exact Or.inl ⟨c,by omega⟩
+  · exact Or.inr full
+  · exact Or.inl (degree_eleven_balanced_pentagon G ht hn v dv ⟨p,balanced⟩)
+  · exact Or.inl (degree_eleven_uneven_pentagon G ht hn v dv ⟨p,uneven⟩)
+
+/-- At eighteen residual edges, a pentagon homomorphism with two distinct
+singleton fibers and template capacity at most twenty gives a cut losing
+at most fifteen edges in the original graph. -/
+theorem degree_eleven_pentagon_two_singletons (ht : G.CliqueFree 3) (hn : Fintype.card V = 22)
+    (v : V) (dv : G.degree v = 11) :
+    let R := (G.neighborFinset v)ᶜ.erase v
+    let H := G.comap (Subtype.val : R → V)
+    H.edgeFinset.card = 18 → ∀ p : H →g SimpleGraph.cycleGraph 5, Function.Surjective p →
+    let n (j : Fin 5) := Fintype.card {y : R // p y = j}
+    (∑ j, n j * n (j+1)) ≤ 20 →
+    (∃ i j : Fin 5, i ≠ j ∧ n i = 1 ∧ n j = 1) → ∃ c, loss G c ≤ 30 := by
+  classical
+  intro R H he p surj n cap singles
+  obtain ⟨i,j,ij,si,sj⟩ := singles
+  rcases classified_pentagon_eighteen G ht hn v dv he p surj with cut | full | balanced | uneven
+  · exact cut
+  · change (∑ j, n j * n (j+1)) = 21 at full
+    omega
+  · have hi : n i = 2 := balanced i
+    omega
+  · obtain ⟨a,b,_,eq⟩ := uneven
+    have one (k : Fin 5) (h : n k = 1) : k = b := by
+      have hk : n k = _ := eq k
+      rw [h] at hk
+      by_contra ne
+      by_cases ka : k = a <;> simp [ka,ne] at hk
+    exact False.elim (ij ((one i si).trans (one j sj).symm))
+
 end DenseNeighborhoodCut
 
 #print axioms DenseNeighborhoodCut.neighborhood_identity
@@ -4717,3 +5083,6 @@ end DenseNeighborhoodCut
 #print axioms DenseNeighborhoodCut.degree_eleven_balanced_pentagon
 
 #print axioms DenseNeighborhoodCut.degree_eleven_uneven_pentagon
+
+#print axioms DenseNeighborhoodCut.degree_eleven_pentagon_capacity
+#print axioms DenseNeighborhoodCut.degree_eleven_pentagon_two_singletons
