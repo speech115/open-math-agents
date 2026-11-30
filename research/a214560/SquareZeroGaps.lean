@@ -2,7 +2,7 @@ import OMAReductions.R_OeisA214560_conjecture_R1
 import A202274Nagell
 
 /-!
-# Squares with at most two binary zeroes
+# Squares with two or three binary zeroes
 
 Dependency: compile the unchanged upstream file `proofs/oeis-a202274.R1.H1.lean`
 under the module name `A202274Nagell` in the pinned Left to Solve environment.
@@ -501,6 +501,207 @@ theorem prefix_110 (n : ℕ) :
     have hroots := (third_from_left n e he).1 h
     omega
   · rintro (rfl | rfl) <;> decide
+
+/-- Descending integer Newton iteration. The correctness of the certificate
+uses only the final strict inequalities between successive squares. -/
+private def lowerBracket (v : ℕ) : ℕ → ℕ → ℕ
+  | 0, g => g
+  | fuel + 1, g =>
+    let next := (g + v / g) / 2
+    if next < g then lowerBracket v fuel next else g
+
+private def possibleThree (root : ℕ) : Prop := root = 7 ∨ root = 21 ∨ root = 45
+
+private def pairChecked (L e : ℕ) : Bool :=
+  let v := 2 ^ L - 2 ^ e - 7
+  let g := lowerBracket v 9 (2 ^ ((L + 1) / 2))
+  decide (v = 49 ∨ v = 441 ∨ v = 2025 ∨ (g ^ 2 < v ∧ v < (g + 1) ^ 2))
+
+private theorem checked_pair_sound (n L e : ℕ)
+    (h : n ^ 2 + 7 + 2 ^ e = 2 ^ L) (ok : pairChecked L e = true) : possibleThree n := by
+  have hv : 2 ^ L - 2 ^ e - 7 = n ^ 2 := by omega
+  unfold pairChecked at ok
+  rw [hv] at ok
+  rcases of_decide_eq_true ok with h7 | h21 | h45 | ⟨hlo, hhi⟩
+  · left; nlinarith
+  · right; left; nlinarith
+  · right; right; nlinarith
+  · let g := lowerBracket (n ^ 2) 9 (2 ^ ((L + 1) / 2))
+    change g ^ 2 < n ^ 2 at hlo
+    change n ^ 2 < (g + 1) ^ 2 at hhi
+    rcases le_or_gt n g with hn | hn
+    · exact (not_lt_of_ge (Nat.pow_le_pow_left hn 2) hlo).elim
+    · exact (not_lt_of_ge (Nat.pow_le_pow_left hn 2) hhi).elim
+
+private def checkedLength (L : ℕ) : Bool :=
+  (List.range (L - 4)).all fun j => pairChecked L (j + 3)
+
+set_option maxRecDepth 10000 in
+set_option maxHeartbeats 4000000 in
+private theorem verified_lengths : (List.range 257).all checkedLength = true := by decide +kernel
+
+/-- Complete three-zero classification for every square below 2^256. -/
+theorem three_zero_window (n : ℕ) (hn : n ^ 2 < 2 ^ 256) :
+    OeisA214560.a n = 3 ↔ n = 7 ∨ n = 21 ∨ n = 45 := by
+  constructor
+  · intro h
+    have hn3 : 3 ≤ n := by
+      by_contra! hn3
+      interval_cases n <;> exact absurd h (by decide)
+    let L := (Nat.digits 2 (n ^ 2)).length
+    obtain ⟨e, he, hlen, heq⟩ := (odd_square_cases n hn3 (odd_of_three_zeroes n h)).2.2 h
+    change e < L at hlen
+    change n ^ 2 + 7 + 2 ^ e = 2 ^ L at heq
+    have hL : L ≤ 256 := (Nat.digits_length_le_iff (by decide : 1 < 2) _).mpr hn
+    have htop := Nat.base_pow_length_digits_le 2 (n ^ 2) (by decide) (by positivity)
+    change 2 ^ L ≤ 2 * n ^ 2 at htop
+    have he2 : e + 1 < L := by
+      by_contra! hc
+      have heL : L = e + 1 := by omega
+      rw [heL, pow_succ 2 e] at heq htop
+      omega
+    have hrow := List.all_eq_true.mp verified_lengths L (List.mem_range.mpr (by omega))
+    have hcell := List.all_eq_true.mp hrow (e - 3) (List.mem_range.mpr (by omega))
+    exact checked_pair_sound n L e heq (by simpa [Nat.sub_add_cancel he] using hcell)
+  · rintro (rfl | rfl | rfl) <;> decide
+
+/-- Split j modulo three in n²+D=A*2^j. With c=A*2^(j%3), the integral
+point (X,Y)=(c*2^(j/3),c*n) lies on Y²=X³-D*c². -/
+theorem mordell_point (n D A j : ℕ) (h : n ^ 2 + D = A * 2 ^ j) :
+    let c := A * 2 ^ (j % 3)
+    (c * n) ^ 2 + D * c ^ 2 = (c * 2 ^ (j / 3)) ^ 3 := by
+  have hj : j = j % 3 + (j / 3) * 3 := by omega
+  have hp : 2 ^ j = 2 ^ (j % 3) * (2 ^ (j / 3)) ^ 3 := by
+    conv_lhs => rw [hj, pow_add, pow_mul]
+  rw [hp] at h
+  dsimp only
+  linear_combination (A * 2 ^ (j % 3)) ^ 2 * h
+
+/-
+The next two propositions isolate the external inputs from Bennett and
+Ghadermarzi, *Mordell's equation: a classical approach* (2015).
+Their table lists all integral points for 0 < |k| ≤ 10^7. Negative ordinates
+are redundant for our natural-number coordinates. These propositions are
+explicit hypotheses in the transfer lemmas below.
+
+Source index: https://personal.math.ubc.ca/~bennett/BeGa-data.html .
+For k=-112903 the first negative-k PDF skips the row on p. 144. For
+k=-451612, p. 471 gives (508,±11430). For k=-1806448 the second negative-k
+PDF skips the row on p. 1226.
+
+For the low-zero coefficients k=-(2^e+7)*4^r, the largest |Y| at r=0,1,2
+respectively is shown here. A dash means the table lists no point.
+
+| e | r=0 | r=1 | r=2 |
+|---|---:|---:|---:|
+| 4 | 2 | — | 47577 |
+| 6 | 21 | 38 | 940 |
+| 8 | — | 26 | — |
+| 10 | 331 | — | — |
+| 12 | 2394 | — | 404780 |
+| 14 | 103 | 40122 | — |
+| 16 | — | — | 15893 |
+| 18 | — | — | — |
+-/
+def SeventhGapPoints : Prop :=
+  (∀ X Y : ℕ, Y ^ 2 + 112903 ≠ X ^ 3) ∧
+  (∀ X Y : ℕ, Y ^ 2 + 451612 = X ^ 3 → Y = 11430) ∧
+  (∀ X Y : ℕ, Y ^ 2 + 1806448 ≠ X ^ 3)
+
+def SmallEvenPointBound : Prop :=
+  ∀ e r X Y : ℕ, 4 ≤ e → e ≤ 18 → e % 2 = 0 → r < 3 →
+    Y ^ 2 + (2 ^ e + 7) * (2 ^ r) ^ 2 = X ^ 3 → Y ≤ 404780
+
+theorem seventh_gap_from_points (points : SeventhGapPoints) (n e : ℕ) :
+    n ^ 2 + 7 + 2 ^ e = 2 ^ (e + 7) ↔ n = 45 ∧ e = 4 := by
+  constructor
+  · intro h
+    rw [pow_add] at h
+    have hn : n ^ 2 + 7 = 127 * 2 ^ e := by norm_num at h; omega
+    have hp := mordell_point n 7 127 e hn
+    dsimp only at hp
+    obtain ⟨no0, row1, no2⟩ := points
+    have hr := Nat.mod_lt e (by decide : 0 < 3)
+    interval_cases hr' : e % 3
+    · norm_num [hr'] at hp
+      exact (no0 _ _ hp).elim
+    · norm_num [hr'] at hp
+      have hy := row1 _ _ hp
+      have hn45 : n = 45 := by omega
+      have hv : 2 ^ e = (2 : ℕ) ^ 4 := by rw [hn45] at hn; norm_num at hn ⊢; omega
+      exact ⟨hn45, (Nat.pow_right_injective (by decide : 2 ≤ 2)) hv⟩
+    · norm_num [hr'] at hp
+      exact (no2 _ _ hp).elim
+  · rintro ⟨rfl, rfl⟩; decide
+
+theorem outside_window (n : ℕ) (hm : n % 4 = 3) (hn : 7 < n) (ha : OeisA214560.a n = 3) :
+    2 ^ 128 ≤ n ∧ 256 < (Nat.digits 2 (n ^ 2)).length := by
+  have hbound : 2 ^ 256 ≤ n ^ 2 := by
+    by_contra! hsmall
+    have := (three_zero_window n hsmall).1 ha
+    omega
+  constructor
+  · by_contra! hlt
+    have hs := Nat.pow_lt_pow_left hlt (by decide : 0 < 2).ne'
+    have hpow : ((2 : ℕ) ^ 128) ^ 2 = 2 ^ 256 := by rw [← pow_mul]
+    omega
+  · exact (Nat.lt_digits_length_iff (by decide : 1 < 2) _).2 hbound
+
+/-- The elementary even-length bound is independent of the Mordell tables. -/
+theorem even_length_outside_window (n e L : ℕ) (hL : 256 < L) (he : 3 ≤ e)
+    (h : n ^ 2 + 7 + 2 ^ e = 2 ^ L) (hEven : L % 2 = 0) : 193 ≤ e := by
+  have hEq : L = 2 * (L / 2) := by omega
+  have h' := even_length_gap n (L / 2) e (by omega) he (hEq ▸ h)
+  omega
+
+/-- In the residue class 3 modulo 4, any further three-zero square has at
+least twelve leading ones, and its extra zero is at index 20 or higher. -/
+theorem remaining_positions (points : SeventhGapPoints) (small : SmallEvenPointBound)
+    (n : ℕ) (hn : n % 4 = 3) (h7 : 7 < n) (ha : OeisA214560.a n = 3) :
+    let L := (Nat.digits 2 (n ^ 2)).length
+    ∃ e, 20 ≤ e ∧ e + 13 ≤ L ∧ (L % 2 = 0 → 193 ≤ e) ∧ n ^ 2 + 7 + 2 ^ e = 2 ^ L := by
+  let L := (Nat.digits 2 (n ^ 2)).length
+  obtain ⟨hnBig, hL⟩ := outside_window n hn h7 ha
+  change 256 < L at hL
+  obtain ⟨e, he, hs7, heq⟩ := gap_at_least_seven n hn h7 ha
+  change e + 7 ≤ L at hs7
+  change n ^ 2 + 7 + 2 ^ e = 2 ^ L at heq
+  have h193 := even_length_outside_window n e L hL he heq
+  have he20 : 20 ≤ e := by
+    by_contra! heSmall
+    have hpar := (three_zero_parity n L e heq).1
+    have heEven : e % 2 = 0 := by omega
+    have hval : n ^ 2 + (2 ^ e + 7) = 1 * 2 ^ L := by omega
+    have hpoint := mordell_point n (2 ^ e + 7) 1 L hval
+    simp only [one_mul] at hpoint
+    have hy := small e (L % 3) _ _ (by omega) (by omega) heEven (by omega) hpoint
+    have hc : 1 ≤ 2 ^ (L % 3) := Nat.one_le_pow _ _ (by decide)
+    have hle : n ≤ 2 ^ (L % 3) * n := by simpa using Nat.mul_le_mul_right n hc
+    omega
+  let s := L - e
+  have hsplit : e + s = L := by dsimp [s]; omega
+  have hgap : n ^ 2 + 7 + 2 ^ e = 2 ^ (e + s) := hsplit ▸ heq
+  have h13 : 13 ≤ s := by
+    by_contra! hlt
+    have hpar := (three_zero_parity n (e + s) e hgap).1
+    have hs7' : 7 ≤ s := by omega
+    have hcases : s = 7 ∨ s = 9 ∨ s = 11 := by omega
+    rcases hcases with hcase | hcase | hcase
+    · rw [hcase] at hgap
+      have := (seventh_gap_from_points points n e).1 hgap
+      omega
+    · have := triple_gap_divisor_sieve n e s hgap 3 (by decide) (by rw [hcase])
+      omega
+    · exact gap_divisor_sieve n e s hgap 11 (by rw [hcase]) (by decide)
+  exact ⟨e, he20, by omega, h193, heq⟩
+
+#print axioms mordell_point
+#print axioms seventh_gap_from_points
+#print axioms outside_window
+#print axioms even_length_outside_window
+#print axioms remaining_positions
+
+#print axioms three_zero_window
 
 #print axioms prefix_110
 
