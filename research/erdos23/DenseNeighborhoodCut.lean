@@ -1,3 +1,4 @@
+import Mathlib.Combinatorics.SimpleGraph.CycleGraph
 import Mathlib.Combinatorics.SimpleGraph.FiveWheelLike
 import Mathlib.Combinatorics.SimpleGraph.DegreeSum
 import Mathlib.Combinatorics.SimpleGraph.Extremal.Turan
@@ -3817,6 +3818,279 @@ theorem degree_eleven_bipartite_residual (ht : G.CliqueFree 3) (hn : Fintype.car
   · exact ordered_bipartite_eighteen G ht hn v dv Q P (by rwa [union_comm]) dis.symm qi pi
       ((rect_symm G Q P).trans edges) order (by omega)
 
+omit [Fintype V] in
+/-- In a triangle-free graph a closed five-step walk already gives an
+induced pentagon. A chord, or a repeated vertex at distance two, would
+close a triangle. -/
+private theorem induced_pentagon_of_walk (ht : G.CliqueFree 3) (f : Fin 5 → V)
+    (step : ∀ i, G.Adj (f i) (f (i+1))) : Nonempty (SimpleGraph.Embedding (SimpleGraph.cycleGraph 5) G) := by
+  have two (i : Fin 5) : i+1+1 = i+2 := by omega
+  have chord (i : Fin 5) : ¬ G.Adj (f i) (f (i+2)) := fun h =>
+    ht _ (SimpleGraph.is3Clique_triple_iff.mpr ⟨step i,h,two i ▸ step (i+1)⟩)
+  have apart (i : Fin 5) : f i ≠ f (i+2) := by
+    intro eq
+    have h := (step (i+4)).symm
+    have back : ∀ j : Fin 5, j+4+1=j := by decide
+    have double : ∀ j : Fin 5, j+2+2=j+4 := by decide
+    rw [back,eq] at h
+    exact chord (i+2) (double i ▸ h)
+  have positions : ∀ i j : Fin 5, i=j ∨ i+1=j ∨ j+1=i ∨ i+2=j ∨ j+2=i := by decide
+  have near : ∀ i j : Fin 5, (SimpleGraph.cycleGraph 5).Adj i j ↔ i+1=j ∨ j+1=i := by decide
+  refine ⟨{ toFun := f, inj' := ?_, map_rel_iff' := ?_ }⟩
+  · intro i j eq
+    rcases positions i j with h | h | h | h | h
+    · exact h
+    · exact False.elim ((step i).ne (h ▸ eq))
+    · exact False.elim ((step j).ne (h ▸ eq.symm))
+    · exact False.elim (apart i (h ▸ eq))
+    · exact False.elim (apart j (h ▸ eq.symm))
+  · intro i j
+    constructor
+    · intro e
+      apply (near i j).mpr
+      rcases positions i j with h | h | h | h | h
+      · exact False.elim (e.ne (congrArg f h))
+      · exact Or.inl h
+      · exact Or.inr h
+      · exact False.elim (chord i (h ▸ e))
+      · exact False.elim (chord j (h ▸ e.symm))
+    · intro e
+      rcases (near i j).mp e with h | h
+      · exact h ▸ step i
+      · exact h ▸ (step j).symm
+
+/-- A nonbipartite triangle-free graph on ten vertices with at least
+eighteen edges contains an induced five-cycle. -/
+theorem dense_ten_pentagon (ht : G.CliqueFree 3) (hn : Fintype.card V = 10)
+    (he : 18 ≤ G.edgeFinset.card) :
+    G.Colorable 2 ∨ Nonempty (SimpleGraph.Embedding (SimpleGraph.cycleGraph 5) G) := by
+  classical
+  by_cases cycle : Nonempty (SimpleGraph.Embedding (SimpleGraph.cycleGraph 5) G)
+  · exact Or.inr cycle
+  left
+  have : Nonempty V := Fintype.card_pos_iff.mp (by omega)
+  obtain ⟨v,hv⟩ := G.exists_maximal_degree_vertex
+  let U := G.neighborFinset v
+  let R := Uᶜ.erase v
+  let D := R.filter (fun y => ∃ u ∈ U, G.Adj u y)
+  let T := R \ D
+  let d := G.degree v
+  have maxD (y : V) : G.degree y ≤ d := (G.degree_le_maxDegree y).trans hv.le
+  have d4 : 4 ≤ d := by
+    have h := sum_le_sum (s := (univ : Finset V)) (fun y _ => maxD y)
+    rw [G.sum_degrees_eq_twice_card_edges] at h
+    simp only [sum_const,Nat.nsmul_eq_mul,card_univ,hn] at h
+    omega
+  have sub : D ⊆ R := filter_subset _ _
+  have parts : D ∪ T = R := union_sdiff_of_subset sub
+  have dis : Disjoint D T := disjoint_sdiff
+  have uR : Disjoint U R := disjoint_compl_right.mono_right (erase_subset _ _)
+  have uT : Disjoint U T := uR.mono_right sdiff_subset
+  have ur : insert v R = Uᶜ := insert_erase (by simp [U])
+  have sizeU : U.card=d := G.card_neighborFinset_eq_degree v
+  have size : d + D.card + T.card = 9 := by
+    have r : R.card = (10-d)-1 := by
+      change (Uᶜ.erase v).card = _
+      rw [card_erase_of_mem (by simp [U]),card_compl,hn,sizeU]
+    have h := card_union_of_disjoint dis
+    rw [parts] at h
+    have k := G.degree_lt_card_verts v
+    change d < Fintype.card V at k
+    omega
+  have Di (x) (hx : x ∈ D) (y) (hy : y ∈ D) : ¬ G.Adj x y := by
+    intro xy
+    obtain ⟨a,ha,ax⟩ := (mem_filter.mp hx).2
+    obtain ⟨b,hb,by'⟩ := (mem_filter.mp hy).2
+    have va := (G.mem_neighborFinset v a).mp ha
+    have vb := (G.mem_neighborFinset v b).mp hb
+    apply cycle
+    apply induced_pentagon_of_walk G ht ![v,a,x,y,b]
+    intro i
+    fin_cases i <;> first | exact va | exact ax | exact xy | exact by'.symm | exact vb.symm
+  have cross (u) (hu : u ∈ U) (t) (ht' : t ∈ T) : ¬ G.Adj u t := fun adj =>
+    (mem_sdiff.mp ht').2 (mem_filter.mpr ⟨(mem_sdiff.mp ht').1,u,hu,adj⟩)
+  have tiny : T.card ≤ 1 := by
+    by_contra! many
+    have zeroTU : rect G T U = 0 := by
+      apply sum_eq_zero; intro t ht'; apply sum_eq_zero; intro u hu
+      simp [arc,show ¬ G.Adj t u from fun e => cross u hu t ht' e.symm]
+    have cut := root_edge_count G ht v
+    change 2*G.edgeFinset.card = rect G R R + 2*d + 2*rect G R U at cut
+    have core := rect_union_square G D T dis
+    rw [parts,rect_independent G D Di] at core
+    have between : rect G R U = rect G D U := by
+      conv_lhs => rw [← parts]
+      unfold rect at zeroTU ⊢; rw [sum_union dis,zeroTU,add_zero]
+    have cap : rect G D U + rect G D T ≤ D.card*d := by
+      have row (y) (_ : y ∈ D) : ∑ z ∈ U ∪ T, arc G y z ≤ d := by
+        rw [arc_on]
+        exact (card_le_card inter_subset_left).trans ((G.card_neighborFinset_eq_degree y).trans_le (maxD y))
+      have h := sum_le_sum (s := D) row
+      simp_rw [sum_union uT] at h
+      rw [sum_add_distrib] at h
+      simpa [rect] using h
+    have ext := (G.comap (Subtype.val : T → V)).card_edgeFinset_le_card_choose_two
+    rw [Fintype.card_coe] at ext
+    have twice := induced_rect G T
+    rw [between] at cut
+    have inequality : 18 ≤ d + D.card*d + T.card.choose 2 := by omega
+    have bound (k g t : ℕ) (hs : k+g+t=9) (hk : 4 ≤ k) (ht' : 2 ≤ t) :
+        k + g*k + t.choose 2 ≤ 17 := by
+      have k7 : k ≤ 7 := by omega
+      have t5 : t ≤ 5 := by omega
+      interval_cases k <;> interval_cases t <;> norm_num [Nat.choose] at hs ⊢ <;> omega
+    exact (by omega : ¬ (18 ≤ 17)) (inequality.trans (bound _ _ _ size d4 many))
+  let P := insert v D
+  let Q := U ∪ T
+  have cover (x : V) : x ∈ P ∨ x ∈ Q := by
+    by_cases xu : x ∈ U
+    · exact Or.inr (mem_union_left _ xu)
+    have h : x ∈ insert v R := ur ▸ mem_compl.mpr xu
+    rcases mem_insert.mp h with rfl | xr
+    · exact Or.inl (mem_insert_self _ _)
+    rcases mem_union.mp (parts ▸ xr) with xd | xt
+    · exact Or.inl (mem_insert_of_mem xd)
+    · exact Or.inr (mem_union_right _ xt)
+  have noV {x} (hx : x ∈ D) : ¬ G.Adj v x := fun e =>
+    (mem_compl.mp (mem_erase.mp (sub hx)).2) ((G.mem_neighborFinset v x).mpr e)
+  have Pi (x) (hx : x ∈ P) (y) (hy : y ∈ P) (edge : G.Adj x y) : False := by
+    rcases mem_insert.mp hx with rfl | xd <;> rcases mem_insert.mp hy with rfl | yd
+    · exact edge.ne rfl
+    · exact noV yd edge
+    · exact noV xd edge.symm
+    · exact Di _ xd _ yd edge
+  have Qi (x) (hx : x ∈ Q) (y) (hy : y ∈ Q) (edge : G.Adj x y) : False := by
+    rcases mem_union.mp hx with xu | xt <;> rcases mem_union.mp hy with yu | yt
+    · exact ht _ (SimpleGraph.is3Clique_triple_iff.mpr ⟨(G.mem_neighborFinset v _).mp xu,(G.mem_neighborFinset v _).mp yu,edge⟩)
+    · exact cross _ xu _ yt edge
+    · exact cross _ yu _ xt edge.symm
+    · exact edge.ne (card_le_one.mp tiny _ xt _ yt)
+  refine ⟨SimpleGraph.Coloring.mk (fun x => if x ∈ P then (0 : Fin 2) else 1) ?_⟩
+  intro x y edge same
+  by_cases hx : x ∈ P <;> by_cases hy : y ∈ P
+  · exact Pi _ hx _ hy edge
+  · simp [hx,hy] at same
+  · simp [hx,hy] at same
+  · exact Qi _ ((cover x).resolve_left hx) _ ((cover y).resolve_left hy) edge
+
+private theorem pentagon_pairs :
+    ∀ S : Finset (Fin 5), (∀ i ∈ S, ∀ j ∈ S, ¬ (SimpleGraph.cycleGraph 5).Adj i j) →
+    S.card ≤ 2 ∧ (S.card = 2 → ∃! i : Fin 5, S = {i-1,i+1}) := by
+  unfold ExistsUnique
+  decide
+
+/-- The five vertices outside an induced pentagon in an eighteen-edge residual
+span between three and six edges. Each exterior vertex has at most two
+cycle neighbors. Their total shortfall from two neighbors apiece equals the
+exterior edge count minus three.
+A vertex with two cycle neighbors has a unique position between them. -/
+theorem pentagon_profile (ht : G.CliqueFree 3) (hn : Fintype.card V = 10)
+    (he : G.edgeFinset.card = 18) (f : SimpleGraph.Embedding (SimpleGraph.cycleGraph 5) G) :
+    let O := ((univ : Finset (Fin 5)).map f.toEmbedding)ᶜ
+    let n (y : V) := (univ : Finset (Fin 5)).filter (fun i => G.Adj y (f i))
+    let k := (G.comap (Subtype.val : O → V)).edgeFinset.card
+    O.card = 5 ∧ 3 ≤ k ∧ k ≤ 6 ∧ (∑ y ∈ O, (n y).card) + k = 13 ∧
+      (∑ y ∈ O, (2 - (n y).card)) + 3 = k ∧
+      (∀ y, (n y).card ≤ 2 ∧ ((n y).card=2 → ∃! i : Fin 5, n y = {i-1,i+1})) := by
+  classical
+  intro O n k
+  let C := (univ : Finset (Fin 5)).map f.toEmbedding
+  have c5 : C.card = 5 := by simp [C]
+  have o5 : O.card = 5 := by change Cᶜ.card = 5; rw [card_compl,hn,c5]
+  have profile (y : V) := pentagon_pairs (n y) (by
+    intro i hi j hj edge
+    exact ht _ (SimpleGraph.is3Clique_triple_iff.mpr
+      ⟨(mem_filter.mp hi).2,(mem_filter.mp hj).2,f.map_rel_iff.mpr edge⟩))
+  have row (y : V) : ∑ x ∈ C, arc G y x = (n y).card := by
+    unfold C
+    rw [sum_map]
+    simp only [arc,sum_boole,Nat.cast_id,n,RelEmbedding.coe_toEmbedding]
+  have ringrow (i : Fin 5) : (n (f i)).card = 2 := by
+    have eq : n (f i) = (SimpleGraph.cycleGraph 5).neighborFinset i := by
+      ext j
+      simp [n,f.map_rel_iff]
+    rw [eq,SimpleGraph.card_neighborFinset_eq_degree]
+    exact SimpleGraph.cycleGraph_degree_three_le
+  have ring : rect G C C = 10 := by
+    unfold rect
+    simp_rw [row]
+    simp [C,sum_map,ringrow]
+  have cross : rect G O C = ∑ y ∈ O, (n y).card := by unfold rect; simp_rw [row]
+  have allEdges : rect G univ univ = 2*G.edgeFinset.card := by
+    unfold rect; simp_rw [arc_sum]; exact G.sum_degrees_eq_twice_card_edges
+  have whole : C ∪ O = univ := union_compl C
+  have h := rect_union_square G C O disjoint_compl_right
+  rw [whole,allEdges,he,ring,induced_rect,rect_symm G C O,cross] at h
+  change 2 * 18 = 10 + 2*k + 2*(∑ y ∈ O, (n y).card) at h
+  have bound := SimpleGraph.CliqueFree.card_edgeFinset_le (r := 2) (induced_tri G ht O)
+  dsimp only at bound
+  rw [Fintype.card_coe,o5] at bound
+  have k6 : k ≤ 6 := bound.trans (by decide)
+  have count : (∑ y ∈ O, (2 - (n y).card)) + (∑ y ∈ O, (n y).card) = 10 := by
+    rw [← sum_add_distrib]
+    simp_rw [fun y => Nat.sub_add_cancel (profile y).1]
+    simp [o5]
+  exact ⟨o5,by omega,k6,by omega,by omega,profile⟩
+
+/-- A degree-eleven vertex either yields the required cut or has an
+eighteen-edge residual with an induced pentagon. -/
+theorem degree_eleven_pentagon_residual (ht : G.CliqueFree 3) (hn : Fintype.card V = 22)
+    (v : V) (dv : G.degree v = 11) :
+    let R := (G.neighborFinset v)ᶜ.erase v
+    let H := G.comap (Subtype.val : R → V)
+    (∃ c, loss G c ≤ 34) ∨ (H.edgeFinset.card = 18 ∧
+      Nonempty (SimpleGraph.Embedding (SimpleGraph.cycleGraph 5) H)) := by
+  classical
+  intro R H
+  by_cases he : H.edgeFinset.card = 18
+  swap
+  · exact Or.inl (degree_eleven_except_eighteen G ht hn v dv he)
+  have sz : Fintype.card R = 10 := by
+    rw [Fintype.card_coe]
+    change ((G.neighborFinset v)ᶜ.erase v).card = 10
+    rw [card_erase_of_mem (by simp),card_compl,hn,G.card_neighborFinset_eq_degree,dv]
+  rcases dense_ten_pentagon H (induced_tri G ht R) sz he.ge with bip | cycle
+  · exact Or.inl (degree_eleven_bipartite_residual G ht hn v dv bip)
+  · exact Or.inr ⟨he,cycle⟩
+
+/-- If the five exterior vertices span only three edges, the residual
+retracts onto its induced pentagon. -/
+theorem pentagon_three_retraction (ht : G.CliqueFree 3) (hn : Fintype.card V = 10)
+    (he : G.edgeFinset.card = 18) (f : SimpleGraph.Embedding (SimpleGraph.cycleGraph 5) G) :
+    let O := ((univ : Finset (Fin 5)).map f.toEmbedding)ᶜ
+    (G.comap (Subtype.val : O → V)).edgeFinset.card = 3 →
+      ∃ p : SimpleGraph.Hom G (SimpleGraph.cycleGraph 5), ∀ i, p (f i) = i := by
+  classical
+  intro O exterior
+  let n (y : V) := (univ : Finset (Fin 5)).filter (fun i => G.Adj y (f i))
+  obtain ⟨_,_,_,_,deficit,profile⟩ := pentagon_profile G ht hn he f
+  change (∑ y ∈ O, (2 - (n y).card)) + 3 = _ at deficit
+  rw [exterior] at deficit
+  have ring (i : Fin 5) : n (f i) = {i-1,i+1} := by
+    rw [← SimpleGraph.cycleGraph_neighborFinset]
+    ext j
+    simp [n,f.map_rel_iff]
+  have pairsize : ∀ i : Fin 5, ({i-1,i+1} : Finset (Fin 5)).card = 2 := by decide
+  have full (y : V) : (n y).card = 2 := by
+    by_cases outside : y ∈ O
+    · have h := single_le_sum (f := fun z => 2-(n z).card) (fun z _ => Nat.zero_le _) outside
+      have upper := (profile y).1
+      change (n y).card ≤ 2 at upper
+      omega
+    · have inside : y ∈ (univ : Finset (Fin 5)).map f.toEmbedding := by simpa [O] using outside
+      obtain ⟨i,_,rfl⟩ := mem_map.mp inside
+      exact (congrArg Finset.card (ring i)).trans (pairsize i)
+  choose label witness unique using fun y => (profile y).2 (full y)
+  have disjoint_pairs : ∀ i j : Fin 5,
+      Disjoint ({i-1,i+1} : Finset (Fin 5)) {j-1,j+1} → (SimpleGraph.cycleGraph 5).Adj i j := by decide
+  refine ⟨⟨label,?_⟩,fun i => (unique (f i) i (ring i)).symm⟩
+  intro x y xy
+  apply disjoint_pairs
+  rw [← witness x,← witness y]
+  refine disjoint_left.mpr fun i hi hj => ?_
+  exact ht _ (SimpleGraph.is3Clique_triple_iff.mpr
+    ⟨xy,(mem_filter.mp hi).2,(mem_filter.mp hj).2⟩)
+
 end DenseNeighborhoodCut
 
 #print axioms DenseNeighborhoodCut.neighborhood_identity
@@ -3874,3 +4148,11 @@ end DenseNeighborhoodCut
 #print axioms DenseNeighborhoodCut.degree_eleven_few_independent_fours
 
 #print axioms DenseNeighborhoodCut.degree_eleven_bipartite_residual
+
+#print axioms DenseNeighborhoodCut.dense_ten_pentagon
+
+#print axioms DenseNeighborhoodCut.pentagon_profile
+
+#print axioms DenseNeighborhoodCut.degree_eleven_pentagon_residual
+
+#print axioms DenseNeighborhoodCut.pentagon_three_retraction
