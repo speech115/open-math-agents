@@ -145,6 +145,99 @@ theorem count_singular_lifts (p : ℕ) [Fact p.Prime] (r : ℕ) (A n : ℤ)
     have : IsEmpty {v : Triple (ZMod p) // (0 : ZMod p) = d} := ⟨fun v => hd0 v.property⟩
     exact Nat.card_of_isEmpty
 
+/-- Canonical triples representing n modulo m. -/
+def Representations (m : ℕ) (A n : ℤ) :=
+  {v : Fin m × Fin m × Fin m //
+    (v.1.val : ℤ)^2 + (v.2.1.val : ℤ)^2 + A*(v.2.2.val : ℤ)^2 ≡ n [ZMOD (m:ℤ)]}
+
+private abbrev Above (p q : ℕ) (A n : ℤ) (v : Representations q A n) :=
+  {w : CoordinateLift p q v.val.1 × CoordinateLift p q v.val.2.1 × CoordinateLift p q v.val.2.2 //
+    (w.1.val.val : ℤ)^2 + (w.2.1.val.val : ℤ)^2 + A*(w.2.2.val.val : ℤ)^2 ≡ n [ZMOD ((p*q:ℕ):ℤ)]}
+
+private def allFibres (p q : ℕ) (A n : ℤ) :
+    Representations (p*q) A n ≃ (v : Representations q A n) × Above p q A n v where
+  toFun := by
+    rintro ⟨⟨x,y,z⟩,h⟩
+    have red (u : Fin (p*q)) : (u.modNat.val : ℤ) ≡ u.val [ZMOD (q:ℤ)] :=
+      Int.natCast_modEq_iff.mpr (Nat.mod_modEq _ _)
+    have hlow := (((red x).pow 2).add ((red y).pow 2)).add (((red z).pow 2).mul_left A)
+    have hdvd : (q:ℤ) ∣ ((p*q:ℕ):ℤ) := by push_cast; exact dvd_mul_left _ _
+    refine ⟨⟨(x.modNat,y.modNat,z.modNat), hlow.trans (h.of_dvd hdvd)⟩, ?_⟩
+    exact ⟨(⟨x,rfl⟩,⟨y,rfl⟩,⟨z,rfl⟩),h⟩
+  invFun v := ⟨(v.2.val.1.val,v.2.val.2.1.val,v.2.val.2.2.val),v.2.property⟩
+  left_inv _ := rfl
+  right_inv := by
+    rintro ⟨⟨⟨x,y,z⟩,hb⟩,⟨⟨⟨X,hX⟩,⟨Y,hY⟩,⟨Z,hZ⟩⟩,h⟩⟩
+    change X.modNat = x at hX
+    change Y.modNat = y at hY
+    change Z.modNat = z at hZ
+    subst x; subst y; subst z
+    rfl
+
+private theorem regular_step (p : ℕ) [Fact p.Prime] (hp : p ≠ 2) (A n : ℤ)
+    (hn : ¬ (p:ℤ) ∣ n) (r : ℕ) :
+    Nat.card (Representations (p^(r+2)) A n) =
+      Nat.card (Representations (p^(r+1)) A n) * p^2 := by
+  let q := p^(r+1)
+  have hf (v : Representations q A n) : Nat.card (Above p q A n v) = p^2 := by
+    obtain ⟨⟨x,y,z⟩,hv⟩ := v
+    have hv' : (x.val:ℤ)^2+(y.val:ℤ)^2+A*(z.val:ℤ)^2 ≡ n [ZMOD (p:ℤ)^(r+1)] := by
+      simpa [q] using hv
+    have hpdiv : (p:ℤ) ∣ (p:ℤ)^(r+1) := by rw [pow_succ]; exact dvd_mul_left _ _
+    have he := (ZMod.intCast_eq_intCast_iff _ _ p).mpr (hv'.of_dvd hpdiv)
+    push_cast at he
+    have hn' : (n : ZMod p) ≠ 0 := by simpa only [ne_eq, ZMod.intCast_zmod_eq_zero_iff_dvd] using hn
+    have h2 : (2 : ZMod p) ≠ 0 := by
+      rw [show (2:ZMod p) = ((2:ℕ):ZMod p) by norm_num, ne_eq, ZMod.natCast_eq_zero_iff]
+      exact fun h => hp ((Nat.prime_dvd_prime_iff_eq Fact.out Nat.prime_two).mp h)
+    have hs : (2*x.val : ZMod p) ≠ 0 ∨ (2*y.val : ZMod p) ≠ 0 ∨ 2*(A:ZMod p)*z.val ≠ 0 := by
+      by_contra! h
+      have hx := (mul_eq_zero.mp h.1).resolve_left h2
+      have hy := (mul_eq_zero.mp h.2.1).resolve_left h2
+      have haz : (A:ZMod p)*z.val = 0 :=
+        (mul_eq_zero.mp (show 2*((A:ZMod p)*z.val) = 0 by rw [← mul_assoc]; exact h.2.2)).resolve_left h2
+      apply hn'
+      linear_combination -he + (x.val : ZMod p)*hx + (y.val : ZMod p)*hy + (z.val : ZMod p)*haz
+    simpa only [Above, q, Nat.cast_mul, Nat.cast_pow, ← pow_succ', Nat.add_assoc] using
+      count_solution_lifts p r A n x y z hv' hs
+  rw [show p^(r+2) = p*q from pow_succ' p (r+1), Nat.card_congr (allFibres p q A n)]
+  classical
+  let : Fintype (Representations q A n) := inferInstanceAs (Fintype {v : Fin q × Fin q × Fin q // _})
+  rw [Nat.card_sigma]
+  simp_rw [hf]
+  simp [Nat.card_eq_fintype_card,q]
+
+/-- A unit target at an odd prime makes every solution nonsingular, so
+the base count determines the number of triples at all positive levels. -/
+theorem count_at_unit (p : ℕ) [Fact p.Prime] (hp : p ≠ 2) (A n : ℤ)
+    (hn : ¬ (p:ℤ) ∣ n) (r : ℕ) :
+    Nat.card (Representations (p^(r+1)) A n) = Nat.card (Representations p A n) * (p^2)^r := by
+  induction r with
+  | zero => simp
+  | succ r ih => rw [regular_step p hp A n hn r, ih, pow_succ (p^2), mul_assoc]
+
+private theorem five_base_table : ∀ d : ZMod 5, d ≠ 0 →
+      Fintype.card {v : Fin 5 × Fin 5 × Fin 5 //
+        (v.1.val : ZMod 5)^2 + (v.2.1.val : ZMod 5)^2 = d} = 20 := by decide
+
+/-- The local count at five for either Moroz form, and in fact whenever 5 divides A. -/
+theorem count_five (A n : ℤ) (hA : 5 ∣ A) (hn : ¬ 5 ∣ n) (r : ℕ) :
+    Nat.card (Representations (5^(r+1)) A n) = 20*25^r := by
+  have : Fact (Nat.Prime 5) := ⟨by decide⟩
+  rw [count_at_unit 5 (by decide) A n hn]
+  have hA' : (A : ZMod 5) = 0 := (ZMod.intCast_zmod_eq_zero_iff_dvd _ _).mpr hA
+  have hn' : (n : ZMod 5) ≠ 0 := fun h => hn ((ZMod.intCast_zmod_eq_zero_iff_dvd _ _).mp h)
+  have eqv := Equiv.subtypeEquivRight (fun v : Fin 5 × Fin 5 × Fin 5 =>
+    (ZMod.intCast_eq_intCast_iff ((v.1.val:ℤ)^2+(v.2.1.val:ℤ)^2+A*(v.2.2.val:ℤ)^2) n 5).symm)
+  have hbase : Nat.card (Representations 5 A n) = 20 := by
+    unfold Representations
+    rw [Nat.card_congr eqv]
+    simpa [hA', Nat.card_eq_fintype_card] using five_base_table n hn'
+  rw [hbase]
+  norm_num
+
+#print axioms count_at_unit
+#print axioms count_five
 #print axioms count_singular_lifts
 #print axioms count_solution_lifts
 #print axioms count_corrections
