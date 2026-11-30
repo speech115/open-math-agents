@@ -294,4 +294,161 @@ theorem sparse_apex_coloring (H : SimpleGraph (Fin n)) (sub : H ≤ G)
   exact c.valid (show (G.induce {x | x ≠ a}).Adj ⟨x,hx⟩ ⟨y,hy⟩ from hxy)
 
 #print axioms sparse_apex_coloring
+
+private def extendPair (f : Sym2 (Fin n) → ℕ) :
+    Fin (n+1) → Fin (n+1) → ℕ :=
+  Fin.cases (fun _ => 3) (fun i => Fin.cases 3 (fun j => f s(i,j)))
+
+private def extendEdges (f : Sym2 (Fin n) → ℕ) : Sym2 (Fin (n+1)) → ℕ :=
+  Sym2.lift ⟨extendPair f, by
+    intro x y
+    cases x using Fin.cases <;> cases y using Fin.cases <;> simp [extendPair, Sym2.eq_swap]⟩
+
+/-- Freeze every edge incident to vertex zero at three. Prescribe residues on its
+complement; every neighbor of equal degree must avoid residue zero. -/
+theorem frozen_apex_coloring (F : SimpleGraph (Fin (n+1)))
+    (core : ∀ i j : Fin n, F.Adj i.succ j.succ ↔ G.Adj i j)
+    (connected : G.Connected) (nonbip : ¬ G.Colorable 2) (w : Fin n → ZMod 3)
+    (proper : ∀ {i j}, G.Adj i j → w i ≠ w j)
+    (maximum : ∀ i : Fin n, F.Adj 0 i.succ → F.degree i.succ ≤ F.degree 0)
+    (avoid : ∀ i : Fin n, F.Adj 0 i.succ → F.degree i.succ = F.degree 0 → w i ≠ 0) :
+    ∃ fe : Sym2 (Fin (n+1)) → ℕ, (∀ t, fe t ∈ Finset.Icc 1 3) ∧
+      ∀ x y, F.Adj x y → phi F (fun _ => 3) fe x ≠ phi F (fun _ => 3) fe y := by
+  obtain ⟨e, he⟩ := prescribe_nonbipartite G connected nonbip w
+  let fe := extendEdges (fun t => label (e t))
+  have bounds (t) : fe t ∈ Finset.Icc 1 3 := by
+    induction t using Sym2.inductionOn with
+    | _ x y =>
+      cases x using Fin.cases <;> cases y using Fin.cases <;>
+        simp only [fe, extendEdges, Sym2.lift_mk, extendPair, Fin.cases_zero, Fin.cases_succ] <;>
+        first | exact label_bounds _ | decide
+  have root : phi F (fun _ => 3) fe 0 = 3 + 6 * F.degree 0 := by
+    simp [phi, fe, extendEdges, extendPair, ← F.neighborFinset_eq_filter, Nat.mul_comm]
+  have upper (x) : phi F (fun _ => 3) fe x ≤ 3 + 6 * F.degree x := by
+    unfold phi
+    rw [← F.neighborFinset_eq_filter]
+    apply Nat.add_le_add_left
+    calc
+      _ ≤ ∑ _y ∈ F.neighborFinset x, (6 : ℕ) := by
+        apply Finset.sum_le_sum
+        intro y _
+        have := (Finset.mem_Icc.mp (bounds s(x,y))).2
+        change fe s(x,y) + 3 ≤ 6
+        omega
+      _ = _ := by simp [Nat.mul_comm]
+  have three : (3 : ZMod 3) = 0 := ZMod.natCast_self 3
+  have residues (i : Fin n) : (phi F (fun _ => 3) fe i.succ : ZMod 3) = w i := by
+    rw [← he i]
+    simp only [phi, Nat.cast_add, Nat.cast_ofNat, three, zero_add, Nat.cast_sum,
+      Finset.sum_filter]
+    rw [Fin.sum_univ_succ]
+    simp [fe, extendEdges, extendPair, cast_label, three, core, show (6 : ZMod 3) = 0 by decide]
+  have apart (i : Fin n) (h : F.Adj 0 i.succ) :
+      phi F (fun _ => 3) fe 0 ≠ phi F (fun _ => 3) fe i.succ := by
+    intro tie
+    have up := upper i.succ
+    have le := maximum i h
+    have eq : F.degree i.succ = F.degree 0 := by omega
+    apply avoid i h eq
+    rw [← residues, ← tie, root]
+    simp [three, show (6 : ZMod 3) = 0 by decide]
+  refine ⟨fe, bounds, ?_⟩
+  intro x y h
+  cases x using Fin.cases <;> cases y using Fin.cases
+  · exact (F.loopless.irrefl _ h).elim
+  · exact apart _ h
+  · exact (apart _ h.symm).symm
+  · intro tie
+    exact proper ((core _ _).mp h)
+      ((residues _).symm.trans ((congrArg (fun z : ℕ => (z : ZMod 3)) tie).trans (residues _)))
+
+#print axioms frozen_apex_coloring
+
+/-- Cone over a connected three-chromatic core with two nonadjacent vertices. -/
+theorem cone_coloring (F : SimpleGraph (Fin (n+1)))
+    (core : ∀ i j : Fin n, F.Adj i.succ j.succ ↔ G.Adj i j)
+    (apex : F.IsUniversal 0) (connected : G.Connected) (nonbip : ¬ G.Colorable 2)
+    (colorable : G.Colorable 3) {p q : Fin n} (different : p ≠ q) (missing : ¬ G.Adj p q) :
+    ∃ fe : Sym2 (Fin (n+1)) → ℕ, (∀ t, fe t ∈ Finset.Icc 1 3) ∧
+      ∀ x y, F.Adj x y → phi F (fun _ => 3) fe x ≠ phi F (fun _ => 3) fe y := by
+  obtain ⟨c⟩ := colorable
+  let col : Fin n → ZMod 3 := fun i => c i
+  have deg := (F.degree_eq_card_sub_one 0).mpr apex
+  apply frozen_apex_coloring G F core connected nonbip (fun i => col i - col p)
+  · intro i j h
+    exact fun eq => c.valid h (sub_left_inj.mp eq)
+  · intro i _
+    have hi := F.degree_lt_card_verts i.succ
+    omega
+  · intro i _ same zero
+    have all := (F.degree_eq_card_sub_one i.succ).mp (same.trans deg)
+    have ip : i ≠ p := by
+      rintro rfl
+      exact missing ((core _ _).mp (all fun h => different (Fin.succ_injective _ h)))
+    have adj := (core i p).mp (all fun h => ip (Fin.succ_injective _ h))
+    exact c.valid adj (sub_eq_zero.mp zero)
+
+#print axioms cone_coloring
+
+private def fourWeight : Sym2 (Fin 4) → ℕ := Sym2.lift
+  ⟨fun i j => if max i.val j.val = 3 then min 3 (1 + min i.val j.val) else 1,
+   fun i j => by simp [max_comm i.val j.val, min_comm i.val j.val]⟩
+
+private theorem complete_four :
+    ∃ fe : Sym2 (Fin 4) → ℕ, (∀ t, fe t ∈ Finset.Icc 1 3) ∧
+      ∀ x y, (⊤ : SimpleGraph (Fin 4)).Adj x y →
+        phi ⊤ (fun _ => 3) fe x ≠ phi ⊤ (fun _ => 3) fe y := by
+  refine ⟨fourWeight, ?_, ?_⟩
+  · intro t
+    induction t using Sym2.inductionOn with
+    | _ i j =>
+      simp only [fourWeight, Sym2.lift_mk, Finset.mem_Icc]
+      split <;> omega
+  · have score (x : Fin 4) : phi ⊤ (fun _ => 3) fourWeight x = 15 + x.val := by
+      unfold phi
+      rw [Finset.sum_filter]
+      simp only [SimpleGraph.top_adj, fourWeight, Sym2.lift_mk]
+      fin_cases x <;> decide
+    intro x y adj eq
+    rw [score, score] at eq
+    exact adj.ne (Fin.ext (Nat.add_left_cancel eq))
+
+/-- Adding a universal vertex to any connected graph of chromatic number exactly
+three gives a four-chromatic graph satisfying the catalogue conclusion. -/
+theorem cone_three_chromatic (F : SimpleGraph (Fin (n+1)))
+    (core : ∀ i j : Fin n, F.Adj i.succ j.succ ↔ G.Adj i j)
+    (apex : F.IsUniversal 0) (connected : G.Connected) (nonbip : ¬ G.Colorable 2)
+    (colorable : G.Colorable 3) :
+    ∃ fe : Sym2 (Fin (n+1)) → ℕ, (∀ t, fe t ∈ Finset.Icc 1 3) ∧
+      ∀ x y, F.Adj x y → phi F (fun _ => 3) fe x ≠ phi F (fun _ => 3) fe y := by
+  by_cases missing : ∃ p q, p ≠ q ∧ ¬ G.Adj p q
+  · obtain ⟨p,q,hpq,h⟩ := missing
+    exact cone_coloring G F core apex connected nonbip colorable hpq h
+  have full {i j} (ij : i ≠ j) : G.Adj i j := by
+    by_contra h
+    exact missing ⟨i,j,ij,h⟩
+  obtain ⟨c⟩ := colorable
+  have inj : Function.Injective c := fun i j e => by
+    by_contra h
+    exact c.valid (full h) e
+  have hi := Fintype.card_le_of_injective _ inj
+  simp only [Fintype.card_fin] at hi
+  have ncol : G.Colorable n := by simpa using G.colorable_of_fintype
+  have lo : ¬ n ≤ 2 := fun h => nonbip (ncol.mono h)
+  have size : n = 3 := by omega
+  subst n
+  have top : F = ⊤ := by
+    ext x y
+    change F.Adj x y ↔ x ≠ y
+    refine ⟨fun h => h.ne, ?_⟩
+    intro ne
+    cases x using Fin.cases <;> cases y using Fin.cases
+    · exact (ne rfl).elim
+    · exact apex ne
+    · exact (apex ne.symm).symm
+    · exact (core _ _).mpr (full fun e => ne (congrArg Fin.succ e))
+  subst F
+  exact complete_four
+
+#print axioms cone_three_chromatic
 end NeighborSumThree
