@@ -8,9 +8,12 @@ For a self-dual weight-two Fricke pair of sign -1, the central derivative
 is twice its upper logarithmic Mellin moment. Integration by parts and a
 summable Fourier majorant show this derivative is positive at conductor 37
 under the usual normalized coefficient bounds. The result yields the
-registered right-hand logarithmic-derivative band after removing a
-nonvanishing analytic completion factor. Constructing the Fricke pair for
-the arithmetic curve is a separate input.
+registered right-hand logarithmic-derivative band. For the arithmetic model
+37a1, the Mellin transform of the Fourier expansion on the positive axis
+identifies the completed function with the Dirichlet series for Re(s) > 2.
+Meromorphic uniqueness then identifies the central germ. The final theorem
+requires the prime-power Hasse bounds and the odd Fricke inversion of the
+explicit arithmetic series.
 
 References: J. E. Cremona, *Algorithms for Modular Elliptic Curves*, 2nd ed.,
 Proposition 2.13.1; LMFDB 37.a1, model y² + y = x³ - x.
@@ -536,6 +539,234 @@ theorem curve37_band_of_fricke (P : WeakFEPair ℂ) (hP : IsStrongFEPair P)
     have hc (n : ℕ) : ((n:ℝ)+1) * (((curve37 ℚ).LFunction (n+1) : ℝ) / ((n:ℝ)+1)) =
         ((curve37 ℚ).LFunction (n+1) : ℝ) := by field_simp
     simpa only [hc] using hfourier t ht
+
+/-- Reciprocal of the conductor-37 archimedean completion factor. -/
+noncomputable def uncomplete (s : ℂ) : ℂ :=
+  (scale : ℂ)^s * (Complex.Gamma s)⁻¹
+
+private theorem scale_positive : 0 < scale := by unfold scale; positivity
+
+private theorem scale_complex_ne_zero : (scale : ℂ) ≠ 0 :=
+  Complex.ofReal_ne_zero.mpr scale_positive.ne'
+
+private theorem differentiable_uncomplete : Differentiable ℂ uncomplete := by
+  exact (differentiable_id.const_cpow (.inl scale_complex_ne_zero)).mul
+    Complex.differentiable_one_div_Gamma
+
+private theorem uncomplete_one : uncomplete 1 ≠ 0 := by
+  simpa [uncomplete] using scale_complex_ne_zero
+
+/-- The Fourier input is stated on the positive axis, including convergence. -/
+def HasArithmeticExpansion (P : WeakFEPair ℂ) (a : ArithmeticFunction ℤ) : Prop :=
+  ∀ t : ℝ, 0 < t → HasSum (fun n : ℕ => (a n : ℂ) *
+    (Real.exp (-(scale*(n:ℝ))*t) : ℂ)) (P.f t)
+
+private theorem weighted_coefficients_summable (a : ArithmeticFunction ℤ)
+    (ha : ∀ n : ℕ, |(a n : ℝ)| ≤ 2*(n:ℝ)) {σ : ℝ} (hσ : 2 < σ) :
+    Summable fun n : ℕ => ‖(a n : ℂ)‖ / (scale*(n:ℝ))^σ := by
+  have h := (Real.summable_nat_rpow.mpr (show 1-σ < -1 by linarith)).mul_left
+    (2 / scale^σ)
+  apply h.of_norm_bounded_eventually
+  rw [Nat.cofinite_eq_atTop]
+  filter_upwards [eventually_gt_atTop (0 : ℕ)] with n hn
+  have hn' : 0 < (n:ℝ) := by exact_mod_cast hn
+  have hnorm : ‖(a n : ℂ)‖ = |(a n : ℝ)| := by
+    rw [← Complex.ofReal_intCast,Complex.norm_real,Real.norm_eq_abs]
+  rw [Real.norm_eq_abs,abs_of_nonneg (div_nonneg (norm_nonneg _)
+    (Real.rpow_nonneg (mul_nonneg scale_positive.le hn'.le) _)),
+    Real.mul_rpow scale_positive.le hn'.le, hnorm, Real.rpow_sub hn',Real.rpow_one]
+  calc
+    _ ≤ (2*(n:ℝ))/(scale^σ*(n:ℝ)^σ) :=
+      div_le_div_of_nonneg_right (ha n) (mul_nonneg (Real.rpow_nonneg scale_positive.le _)
+        (Real.rpow_nonneg hn'.le _))
+    _ = _ := by ring
+
+theorem mellin_recovers_LSeries (P : WeakFEPair ℂ) (hP : IsStrongFEPair P)
+    (E : WeierstrassCurve ℚ) (hF : HasArithmeticExpansion P E.LFunction)
+    (ha : ∀ n : ℕ, |(E.LFunction n : ℝ)| ≤ 2*(n:ℝ)) {s : ℂ} (hs : 2 < s.re) :
+    P.Λ s * uncomplete s = E.LSeries s := by
+  let a := E.LFunction
+  have hfreq (n : ℕ) : (a n : ℂ) = 0 ∨ 0 < scale*(n:ℝ) := by
+    cases n with
+    | zero => simp [a]
+    | succ n => exact Or.inr (mul_pos scale_positive (by positivity))
+  have hM := hasSum_mellin (a := fun n : ℕ => (a n : ℂ))
+    (p := fun n => scale*(n:ℝ)) hfreq (show 0 < s.re by linarith) hF
+    (weighted_coefficients_summable a ha hs)
+  have hfactor (n : ℕ) : Complex.Gamma s * (a n : ℂ) / (↑(scale*(n:ℝ)) : ℂ)^s =
+      (Complex.Gamma s / (scale:ℂ)^s) * ((a n : ℂ)/(n:ℂ)^s) := by
+    rw [Complex.ofReal_mul,Complex.mul_cpow_ofReal_nonneg scale_positive.le n.cast_nonneg,
+      Complex.ofReal_natCast]
+    simp only [div_eq_mul_inv,mul_inv]
+    ring
+  rw [hP.Λ_eq,← hM.tsum_eq]
+  simp_rw [hfactor]
+  rw [tsum_mul_left,WeierstrassCurve.LSeries,LSeries_def₀ (by simp)]
+  change (Complex.Gamma s / (scale:ℂ)^s * _) * uncomplete s = ∑' n : ℕ, (a n:ℂ)/(n:ℂ)^s
+  have hΓ := Complex.Gamma_ne_zero_of_re_pos (show 0 < s.re by linarith)
+  have hpow : (scale:ℂ)^s ≠ 0 := Complex.cpow_ne_zero_iff.mpr (.inl scale_complex_ne_zero)
+  unfold uncomplete
+  field_simp
+
+/-- Analytic continuation propagates the half-plane computation to every
+punctured germ without making any assertion about removable point values. -/
+theorem arithmetic_germ (P : WeakFEPair ℂ) (hP : IsStrongFEPair P)
+    (E : WeierstrassCurve ℚ) (hF : HasArithmeticExpansion P E.LFunction)
+    (ha : ∀ n : ℕ, |(E.LFunction n : ℝ)| ≤ 2*(n:ℝ)) {L : ℂ → ℂ}
+    (hL : HasseWeil.HasMeromorphicContinuation E L) (z : ℂ) :
+    L =ᶠ[𝓝[≠] z] fun s => P.Λ s * uncomplete s := by
+  let N := fun s => P.Λ s * uncomplete s
+  have hN : Meromorphic N := fun s =>
+    ((hP.differentiable_Λ.mul differentiable_uncomplete).analyticAt s).meromorphicAt
+  have h3 : meromorphicOrderAt (L-N) 3 = ⊤ := meromorphicOrderAt_eq_top_iff.2 <|
+    eventually_of_mem (nhdsWithin_le_nhds <| (Complex.isOpen_re_gt 2).mem_nhds
+      (by norm_num)) fun s hs => sub_eq_zero.2
+        ((hL.2 s (lt_trans (by norm_num) hs)).trans (mellin_recovers_LSeries P hP E hF ha hs).symm)
+  have hz : meromorphicOrderAt (L-N) z = ⊤ := not_not.1 fun h =>
+    (hL.1.sub hN).exists_meromorphicOrderAt_ne_top_iff_forall.1 ⟨z,h⟩ 3 h3
+  exact (meromorphicOrderAt_eq_top_iff.1 hz).mono fun s hs => sub_eq_zero.1 hs
+
+private theorem shifted_expansion (P : WeakFEPair ℂ) (a : ArithmeticFunction ℤ)
+    (hF : HasArithmeticExpansion P a) {t : ℝ} (ht : 0 < t) :
+    P.f t = ((∑' n : ℕ, (a (n+1) : ℝ) * (decay t^n * decay t) : ℝ) : ℂ) := by
+  have h := (hasSum_nat_add_iff' 1).mpr (hF t ht)
+  simp only [Finset.sum_range_one,ArithmeticFunction.map_zero,Int.cast_zero,
+    zero_mul,sub_zero] at h
+  rw [← h.tsum_eq,Complex.ofReal_tsum]
+  apply tsum_congr
+  intro n
+  have harg : -(scale*((n+1:ℕ):ℝ))*t = (n:ℝ)*(-(scale*t)) + -(scale*t) := by
+    push_cast
+    ring
+  rw [harg,Real.exp_add,Real.exp_nat_mul]
+  simp [decay]
+
+private theorem curve37_linear_bound
+    (hp : ∀ p k : ℕ, p.Prime → |((curve37 ℚ).LFunction (p^k) : ℝ)| ≤
+      ((k:ℝ)+1)*Real.sqrt (p:ℝ)^k) (n : ℕ) :
+    |((curve37 ℚ).LFunction n : ℝ)| ≤ 2*(n:ℝ) := by
+  have hm := coefficients_multiplicative (curve37 ℚ)
+  rcases eq_or_ne n 0 with rfl | hn
+  · simp
+  · have hn' : 0 < (n:ℝ) := by exact_mod_cast Nat.pos_of_ne_zero hn
+    have h := normalized_hasse_bound _ hm hp (Nat.pos_of_ne_zero hn)
+    rwa [abs_div,abs_of_pos hn',div_le_iff₀ hn'] at h
+
+/-- The registered residue band for 37a1 follows from its modular Fourier
+expansion and prime-power Hasse bounds, for any meromorphic continuation.
+No central germ or gamma-factor hypothesis is needed. -/
+theorem curve37_band_of_arithmetic_expansion (P : WeakFEPair ℂ) (hP : IsStrongFEPair P)
+    (hk : P.k = 2) (hsign : P.ε = -1) (hself : P.g = P.f)
+    (hp : ∀ p k : ℕ, p.Prime → |((curve37 ℚ).LFunction (p^k) : ℝ)| ≤
+      ((k:ℝ)+1)*Real.sqrt (p:ℝ)^k)
+    (hF : HasArithmeticExpansion P (curve37 ℚ).LFunction)
+    {L : ℂ → ℂ} (hL : HasseWeil.HasMeromorphicContinuation (curve37 ℚ) L) :
+    ∃ᶠ x : ℝ in 𝓝[>] 1, L (x : ℂ) ≠ 0 ∧
+      |(((x : ℂ)-1)*logDeriv L (x : ℂ)).re - 1| ≤ 1/2 := by
+  have ha := curve37_linear_bound hp
+  apply curve37_band_of_fricke P hP hk hsign hself hp
+    (fun t ht => shifted_expansion P _ hF (lt_trans zero_lt_one ht))
+    ((differentiable_uncomplete.analyticAt 1).inv uncomplete_one) (inv_ne_zero uncomplete_one)
+  filter_upwards [arithmetic_germ P hP _ hF ha hL 1] with s hs
+  simpa [Pi.div_apply,div_eq_mul_inv] using hs
+
+/-- The arithmetic Fourier series on the scaled imaginary axis, with the first
+power of the exponential factored out to exhibit its rapid decay. -/
+noncomputable def fourierAxis (a : ArithmeticFunction ℤ) (t : ℝ) : ℂ :=
+  (∑' n : ℕ, (a (n+1) : ℂ) * (decay t : ℂ)^n) * (decay t : ℂ)
+
+private noncomputable def majorant (t : ℝ) (n : ℕ) : ℝ := 2 * (((n:ℝ)+1) * decay t^n)
+
+private theorem summable_majorant {t : ℝ} (ht : 0 < t) : Summable (majorant t) := by
+  have hq : 0 < decay t := Real.exp_pos _
+  have hq' : decay t < 1 := Real.exp_lt_one_iff.mpr (neg_neg_of_pos (mul_pos scale_positive ht))
+  have hgeom := summable_geometric_of_lt_one hq.le hq'
+  have hlin := summable_pow_mul_geometric_of_norm_lt_one 1 (r := decay t)
+    (by rwa [Real.norm_eq_abs,abs_of_pos hq])
+  unfold majorant
+  simpa [add_mul] using (hlin.add hgeom).mul_left 2
+
+private theorem fourier_term_bound (a : ArithmeticFunction ℤ)
+    (ha : ∀ n : ℕ, |(a n : ℝ)| ≤ 2*(n:ℝ)) {u t : ℝ} (hut : u ≤ t) (n : ℕ) :
+    ‖(a (n+1):ℂ)*(decay t:ℂ)^n‖ ≤ majorant u n := by
+  have hq : decay t ≤ decay u :=
+    Real.exp_le_exp.mpr (neg_le_neg (mul_le_mul_of_nonneg_left hut scale_positive.le))
+  have hd : 0 ≤ decay t := (Real.exp_pos _).le
+  rw [norm_mul,norm_pow,Complex.norm_intCast,Complex.norm_real,Real.norm_eq_abs,abs_of_nonneg hd]
+  unfold majorant
+  rw [← mul_assoc]
+  exact mul_le_mul (by simpa using ha (n+1)) (pow_le_pow_left₀ hd hq n)
+    (pow_nonneg hd n) (by positivity)
+
+private theorem continuousOn_fourierAxis (a : ArithmeticFunction ℤ)
+    (ha : ∀ n : ℕ, |(a n : ℝ)| ≤ 2*(n:ℝ)) :
+    ContinuousOn (fourierAxis a) (Ioi 0) := by
+  intro t ht
+  have ht' : 0 < t := ht
+  have hc : ContinuousOn (fun u : ℝ => ∑' n : ℕ, (a (n+1):ℂ)*(decay u:ℂ)^n)
+      (Ioi (t/2)) := continuousOn_tsum (fun n => by unfold decay; fun_prop)
+        (summable_majorant (half_pos ht')) (fun n u hu => fourier_term_bound a ha (le_of_lt hu) n)
+  have hon : Ioi (t/2) ∈ 𝓝 t := Ioi_mem_nhds (half_lt_self ht')
+  apply ContinuousAt.continuousWithinAt
+  exact (hc.continuousAt hon).mul (by unfold decay; fun_prop)
+
+open Asymptotics in
+private theorem rapidly_decreasing_fourierAxis (a : ArithmeticFunction ℤ)
+    (ha : ∀ n : ℕ, |(a n : ℝ)| ≤ 2*(n:ℝ)) (r : ℝ) :
+    fourierAxis a =O[atTop] (fun t : ℝ => t^r) := by
+  have h : fourierAxis a =O[atTop] decay := by
+    apply isBigO_iff.mpr
+    refine ⟨∑' n, majorant 1 n, ?_⟩
+    filter_upwards [eventually_ge_atTop (1:ℝ)] with t ht
+    rw [fourierAxis,norm_mul,Complex.norm_real]
+    exact mul_le_mul_of_nonneg_right (tsum_of_norm_bounded
+      (summable_majorant zero_lt_one).hasSum (fourier_term_bound a ha ht)) (norm_nonneg _)
+  apply h.trans
+  unfold decay
+  simpa only [neg_mul] using (isLittleO_exp_neg_mul_rpow_atTop scale_positive r).isBigO
+
+private theorem hasSum_fourierAxis (a : ArithmeticFunction ℤ)
+    (ha : ∀ n : ℕ, |(a n : ℝ)| ≤ 2*(n:ℝ)) {t : ℝ} (ht : 0 < t) :
+    HasSum (fun n : ℕ => (a n : ℂ)*(Real.exp (-(scale*(n:ℝ))*t) : ℂ)) (fourierAxis a t) := by
+  have h := ((summable_majorant ht).of_norm_bounded
+    (fourier_term_bound a ha (le_refl t))).hasSum.mul_right (decay t : ℂ)
+  apply (hasSum_nat_add_iff' 1).mp
+  simp only [Finset.sum_range_one,ArithmeticFunction.map_zero,Int.cast_zero,zero_mul,sub_zero]
+  refine HasSum.congr_fun h (fun n => ?_)
+  have harg : -(scale*((n+1:ℕ):ℝ))*t = (n:ℝ)*(-(scale*t)) + -(scale*t) := by
+    push_cast
+    ring
+  rw [harg,Real.exp_add,Real.exp_nat_mul]
+  simp [decay,mul_assoc]
+
+/-- The explicit odd Fricke inversion on the arithmetic Fourier series and
+the prime-power Hasse bounds suffice for the rank-one residue band of 37a1. -/
+theorem curve37_band_of_inversion
+    (hp : ∀ p k : ℕ, p.Prime → |((curve37 ℚ).LFunction (p^k) : ℝ)| ≤
+      ((k:ℝ)+1)*Real.sqrt (p:ℝ)^k)
+    (hW : ∀ t : ℝ, 0 < t → fourierAxis (curve37 ℚ).LFunction (1/t) =
+      -(t:ℂ)^2 * fourierAxis (curve37 ℚ).LFunction t)
+    {L : ℂ → ℂ} (hL : HasseWeil.HasMeromorphicContinuation (curve37 ℚ) L) :
+    ∃ᶠ x : ℝ in 𝓝[>] 1, L (x : ℂ) ≠ 0 ∧
+      |(((x : ℂ)-1)*logDeriv L (x : ℂ)).re - 1| ≤ 1/2 := by
+  let a := (curve37 ℚ).LFunction
+  have ha := curve37_linear_bound hp
+  have hi : LocallyIntegrableOn (fourierAxis a) (Ioi 0) :=
+    (continuousOn_fourierAxis a ha).locallyIntegrableOn measurableSet_Ioi
+  let P : WeakFEPair ℂ :=
+    { f := fourierAxis a, g := fourierAxis a, k := 2, ε := -1, f₀ := 0, g₀ := 0
+      hf_int := hi, hg_int := hi, hk := by norm_num, hε := by norm_num
+      h_feq := fun t ht => by simpa [smul_eq_mul] using hW t ht
+      hf_top := fun r => by simpa using rapidly_decreasing_fourierAxis a ha r
+      hg_top := fun r => by simpa using rapidly_decreasing_fourierAxis a ha r }
+  exact curve37_band_of_arithmetic_expansion P ⟨rfl,rfl⟩ rfl rfl rfl hp
+    (fun t ht => hasSum_fourierAxis a ha ht) hL
+
+#print axioms curve37_band_of_inversion
+
+#print axioms curve37_band_of_arithmetic_expansion
+#print axioms arithmetic_germ
+#print axioms mellin_recovers_LSeries
 
 #print axioms curve37_band_of_fricke
 #print axioms residue_band_of_fricke
