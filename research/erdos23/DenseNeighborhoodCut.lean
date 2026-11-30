@@ -1917,11 +1917,9 @@ theorem degree_eleven_bipartite_21 (ht : G.CliqueFree 3) (hn : Fintype.card V = 
   intro R H he
   exact degree_eleven_bipartite_ge_twenty G ht hn v dv ((by decide : 20 ≤ 21).trans he.ge)
 
-/-- If no adjacent degrees sum to nine, equality at twenty edges forces
-all ten degrees to be four. -/
-private theorem twenty_regular_of_no_pair (hn : Fintype.card V = 10)
-    (he : 20 ≤ G.edgeFinset.card) (no : ∀ x y, G.Adj x y → G.degree x + G.degree y < 9) :
-    G.edgeFinset.card = 20 ∧ ∀ x, G.degree x = 4 := by
+private theorem edge_sum_moment (no : ∀ x y, G.Adj x y → G.degree x + G.degree y < 9) :
+    (∀ x, G.degree x * G.degree x + score G x ≤ 8 * G.degree x) ∧
+    (∑ x, G.degree x * G.degree x) + (∑ x, G.degree x * G.degree x) ≤ 8 * ∑ x, G.degree x := by
   classical
   have bound (x : V) : G.degree x * G.degree x + score G x ≤ 8 * G.degree x := by
     rw [score_eq_sum]
@@ -1931,6 +1929,15 @@ private theorem twenty_regular_of_no_pair (hn : Fintype.card V = 10)
     rw [Nat.mul_comm 8]; exact e
   have up := sum_le_sum (s := (univ : Finset V)) (fun x _ => bound x)
   rw [sum_add_distrib,sum_scores,← mul_sum] at up
+  exact ⟨bound,up⟩
+
+/-- If no adjacent degrees sum to nine, equality at twenty edges forces
+all ten degrees to be four. -/
+private theorem twenty_regular_of_no_pair (hn : Fintype.card V = 10)
+    (he : 20 ≤ G.edgeFinset.card) (no : ∀ x y, G.Adj x y → G.degree x + G.degree y < 9) :
+    G.edgeFinset.card = 20 ∧ ∀ x, G.degree x = 4 := by
+  classical
+  have up := (edge_sum_moment G no).2
   have tangent4 (x : V) : 8*G.degree x ≤ G.degree x*G.degree x + 16 := by
     have sq := sq_nonneg ((G.degree x : ℤ)-4)
     exact_mod_cast (show 8*(G.degree x : ℤ) ≤ (G.degree x : ℤ)*G.degree x + 16 by nlinarith)
@@ -2179,11 +2186,128 @@ private theorem rectangle_defect_cut (ht : G.CliqueFree 3) (v z : V) (dv : G.deg
   have := bad c₂
   omega
 
+/-- An attachment of size four is the tight case. If its cost were too high,
+every exterior vertex would have at least two neighbors in the attachment.
+Each exterior edge then joins complementary pairs in the four-set. Counting
+such edges on the two sides rules out the final odd equality case. -/
+private theorem four_attachment_sum (ht : G.CliqueFree 3) (R S : Finset V)
+    (sr : S ⊆ R) (s4 : S.card=4) (r10 : R.card=10)
+    (ind : ∀ i ∈ S, ∀ j ∈ S, ¬ G.Adj i j) (cap : ∀ i ∈ R, (G.neighborFinset i ∩ R).card ≤ 4)
+    (edges : rect G R R = 38) (floor : 14 ≤ rect G S R) (k : V → ℕ)
+    (bound : ∀ y, let a := (G.neighborFinset y ∩ S).card
+      k y ≤ 4 ∧ k y ≤ 2*a+1 ∧ k y+2*a ≤ 9) : ∑ y ∈ R, k y ≤ 24 := by
+  classical
+  let T := R \ S
+  let N (y : V) := G.neighborFinset y ∩ S
+  let a (y : V) := (N y).card
+  have tr : T ⊆ R := sdiff_subset
+  have join : T ∪ S = R := sdiff_union_of_subset sr
+  have dj : Disjoint T S := sdiff_disjoint
+  have t6 : T.card = 6 := by dsimp [T]; rw [card_sdiff_of_subset sr,r10,s4]
+  have ds : ∑ y ∈ T, a y = rect G S R := by
+    have r : rect G R S = rect G T S + rect G S S := by
+      conv_lhs => rw [show R=T ∪ S from join.symm]
+      unfold rect; rw [sum_union dj]
+    rw [rect_symm G R S,rect_independent G S ind,add_zero] at r
+    exact (sum_congr rfl (fun y _ => (arc_on G y S).symm)).trans r.symm
+  have inS : ∑ y ∈ S, k y ≤ 4 := by
+    have z (y) (hy : y ∈ S) : a y = 0 := by
+      apply card_eq_zero.mpr; apply eq_empty_iff_forall_notMem.mpr; intro i hi
+      exact ind y hy i (mem_inter.mp hi).2 ((G.mem_neighborFinset y i).mp (mem_inter.mp hi).1)
+    have h := sum_le_sum (s := S) (fun y hy => (show k y ≤ 1 by
+      have c := (bound y).2.1; change k y ≤ 2*a y+1 at c; rw [z y hy] at c; omega))
+    simpa [s4] using h
+  rw [← join,sum_union dj]
+  by_contra! bad
+  have both (y : V) : k y + a y ≤ 6 := by
+    have h := bound y
+    change k y ≤ 4 ∧ k y ≤ 2*a y+1 ∧ k y+2*a y ≤ 9 at h
+    omega
+  have many (y) (hy : y ∈ T) : 2 ≤ a y := by
+    have h := sum_le_sum (s := T.erase y) (fun z _ => both z)
+    have e := sum_erase_add (T) (fun z => k z+a z) hy
+    conv_rhs at e => rw [sum_add_distrib,ds]
+    simp only [sum_const,Nat.nsmul_eq_mul,card_erase_of_mem hy,t6] at h
+    have c := (bound y).2.1
+    change k y ≤ 2*a y+1 at c
+    omega
+  have small (y) : a y ≤ 4 := (card_le_card (inter_subset_right : N y ⊆ S)).trans s4.le
+  obtain ⟨s,hs⟩ := card_pos.mp (show 0 < S.card by omega)
+  have pair {i j} (hi : i ∈ T) (hj : j ∈ T) (ij : G.Adj i j) :
+      a i = 2 ∧ a j = 2 ∧ (G.Adj s i ↔ ¬ G.Adj s j) := by
+    have dis : Disjoint (N i) (N j) := (disjoint_neighborhoods G ht ij).mono inter_subset_left inter_subset_left
+    have sub : N i ∪ N j ⊆ S := union_subset inter_subset_right inter_subset_right
+    have sz := card_le_card sub
+    rw [card_union_of_disjoint dis,s4] at sz
+    change a i + a j ≤ 4 at sz
+    have li := many i hi; have lj := many j hj
+    have cover : N i ∪ N j = S := eq_of_subset_of_card_le sub (by rw [card_union_of_disjoint dis,s4]; change 4 ≤ a i + a j; omega)
+    have either := mem_union.mp (show s ∈ N i ∪ N j from cover ▸ hs)
+    have mi : s ∈ N i ↔ G.Adj s i := by simp [N,hs,G.adj_comm i s]
+    have mj : s ∈ N j ↔ G.Adj s j := by simp [N,hs,G.adj_comm j s]
+    exact ⟨by omega,by omega,⟨fun si sj => disjoint_left.mp dis (mi.mpr si) (mj.mpr sj),
+      fun nj => mi.mp (either.resolve_right fun h => nj (mj.mp h))⟩⟩
+  let X := T.filter (G.Adj s)
+  let Y := T \ X
+  have xt : X ⊆ T := filter_subset _ _
+  have yt : Y ⊆ T := sdiff_subset
+  have xy : X ∪ Y = T := union_sdiff_of_subset xt
+  have dxy : Disjoint X Y := disjoint_sdiff
+  have nx (i) (h : i ∈ X) : G.Adj s i := (mem_filter.mp h).2
+  have ny (i) (h : i ∈ Y) : ¬ G.Adj s i := fun e =>
+    (mem_sdiff.mp h).2 (mem_filter.mpr ⟨yt h,e⟩)
+  have cut := rect_partition G X Y dxy
+    (rect_independent G X (fun i hi j hj e => (pair (xt hi) (xt hj) e).2.2.mp (nx i hi) (nx j hj)))
+    (rect_independent G Y (fun i hi j hj e => ny i hi ((pair (yt hi) (yt hj) e).2.2.mpr (ny j hj))))
+  rw [xy] at cut
+  let cnt (U : Finset V) (n : ℕ) := (U.filter (fun y => a y=n)).card
+  have capacity (U W : Finset V) (u : U ⊆ T) (w : W ⊆ T) : rect G U W ≤ 2 * cnt U 2 := by
+    have row (i) (hi : i ∈ U) : ∑ j ∈ W, arc G i j ≤ if a i=2 then 2 else 0 := by
+      by_cases e : a i=2
+      · rw [if_pos e,arc_on]
+        have b := card_union_of_disjoint (show Disjoint (G.neighborFinset i ∩ T) (N i) from dj.mono inter_subset_right inter_subset_right)
+        rw [← inter_union_distrib_left,join] at b
+        have c := cap i (tr (u hi))
+        have h := card_le_card (inter_subset_inter (Subset.rfl : G.neighborFinset i ⊆ _) w)
+        change _ = _ + a i at b
+        omega
+      · rw [if_neg e]
+        exact (sum_eq_zero (fun j hj => by
+          have no : ¬ G.Adj i j := fun ij => e (pair (u hi) (w hj) ij).1
+          simp [arc,no])).le
+    have h := sum_le_sum (s := U) row
+    simpa only [rect,cnt,sum_boole,Nat.cast_id,sum_ite, sum_const_zero,add_zero,sum_const,Nat.nsmul_eq_mul,Nat.mul_comm 2] using h
+  have l := capacity X Y xt yt
+  have r := capacity Y X yt xt
+  rw [rect_symm G Y X] at r
+  have c2 : cnt X 2 + cnt Y 2 = cnt T 2 := by
+    dsimp [cnt]
+    rw [← card_union_of_disjoint (dxy.mono (filter_subset _ _) (filter_subset _ _)),← filter_union,xy]
+  have sumI (n : ℕ) : ∑ y ∈ T, (if a y=n then 1 else 0) = cnt T n := by simp [cnt]
+  have d (y) (hy : y ∈ T) : a y + (if a y=2 then 1 else 0) = 3 + (if a y=4 then 1 else 0) := by
+    have := many y hy; have := small y; split <;> split <;> omega
+  have cost (y) (hy : y ∈ T) : k y + 2*(if a y=4 then 1 else 0) ≤ 3+(if a y=2 then 1 else 0) := by
+    have := many y hy; have := small y
+    have h := bound y
+    change k y ≤ 4 ∧ k y ≤ 2*a y+1 ∧ k y+2*a y ≤ 9 at h
+    split <;> split <;> omega
+  have dsum := sum_congr rfl d
+  have ksum := sum_le_sum (s := T) cost
+  simp only [sum_add_distrib,← mul_sum,sumI,sum_const,Nat.nsmul_eq_mul,t6,ds] at dsum ksum
+  have st : rect G S T = rect G S R := by
+    rw [rect_symm G S T,← ds]
+    exact sum_congr rfl (fun y _ => arc_on G y S)
+  have total := rect_union_square G T S dj
+  rw [join,edges,rect_independent G S ind,rect_symm G T S,st,cut] at total
+  omega
+
 /-- Against one independent attachment S, average over the ten residual
 neighborhood cuts and both root colors. The total undoubled cost is at most
 24. A vertex outside S sees, on average, 4|S|/(10-|S|) vertices of S. -/
-private theorem regular_attachment (ht : G.CliqueFree 3) (R : Finset V) (sz : R.card = 10)
-    (reg : ∀ y ∈ R, (G.neighborFinset y ∩ R).card = 4) (x : V) :
+private theorem attachment_average (ht : G.CliqueFree 3) (R : Finset V) (sz : R.card = 10)
+    (δ : ℕ) (δ2 : δ ≤ 2) (core : δ=0 ∨ rect G R R=38)
+    (cap : ∀ y ∈ R, (G.neighborFinset y ∩ R).card ≤ 4)
+    (rows : ∀ S ⊆ R, S.card*4 ≤ rect G S R + δ) (x : V) :
     let P (y : V) := G.neighborFinset y ∩ R
     let Q (y : V) := R \ P y
     ∑ y ∈ R, (splitTerm G (P y) (Q y) false x + splitTerm G (P y) (Q y) true x) ≤ 24 := by
@@ -2205,17 +2329,12 @@ private theorem regular_attachment (ht : G.CliqueFree 3) (R : Finset V) (sz : R.
     obtain ⟨yz,hz'⟩ := mem_inter.mp hz
     exact ht _ (SimpleGraph.is3Clique_triple_iff.mpr ⟨(G.mem_neighborFinset x y).mp (mem_inter.mp hy).1,
       (G.mem_neighborFinset x z).mp (mem_inter.mp hz').1,(G.mem_neighborFinset y z).mp yz⟩)
-  have total : ∑ y ∈ T, a y = S.card * 4 := by
-    have whole : ∑ y ∈ R, a y = rect G R S := sum_congr rfl (fun y _ => (arc_on G y S).symm)
-    rw [rect_symm G R S] at whole
-    have fixed : rect G S R = S.card * 4 := by
-      unfold rect
-      simp_rw [arc_on]
-      calc
-        _ = ∑ _y ∈ S, 4 := sum_congr rfl (fun y hy => reg y (sr hy))
-        _ = _ := by simp
-    rw [fixed,← join,sum_union dis,sum_eq_zero apart,add_zero] at whole
-    exact whole
+  have whole : ∑ y ∈ R, a y = rect G S R := by
+    rw [rect_symm G S R]
+    exact sum_congr rfl (fun y _ => (arc_on G y S).symm)
+  conv_lhs at whole => rw [← join,sum_union dis,sum_eq_zero apart,add_zero]
+  have total := rows S sr
+  rw [← whole] at total
   have costs (y : V) : k y ≤ S.card ∧ k y ≤ 2*a y+1 ∧ k y+2*a y ≤ 2*S.card+1 := by
     have part : P y ∪ Q y = R := union_sdiff_of_subset (inter_subset_right)
     have l : G.neighborFinset x ∩ P y = G.neighborFinset y ∩ S := by
@@ -2240,15 +2359,37 @@ private theorem regular_attachment (ht : G.CliqueFree 3) (R : Finset V) (sz : R.
     generalize es : S.card = s at sizes inside small h
     interval_cases s <;> omega
   by_cases four : S.card = 4
-  · have h := sum_le_sum (s := T) (fun y _ => (show k y + a y ≤ 6 by
-      have b := costs y; rw [four] at b; omega))
-    simp only [sum_add_distrib,sum_const,Nat.nsmul_eq_mul,total] at h
-    omega
+  · rcases core with zero | he
+    · have h := sum_le_sum (s := T) (fun y _ => (show k y + a y ≤ 6 by
+        have b := costs y; rw [four] at b; omega))
+      simp only [sum_add_distrib,sum_const,Nat.nsmul_eq_mul] at h
+      omega
+    · rw [← sum_union dis,join]
+      have independent : ∀ i ∈ S, ∀ j ∈ S, ¬ G.Adj i j := by
+        intro i hi j hj ij
+        exact ht _ (SimpleGraph.is3Clique_triple_iff.mpr ⟨(G.mem_neighborFinset x i).mp (mem_inter.mp hi).1,
+          (G.mem_neighborFinset x j).mp (mem_inter.mp hj).1,ij⟩)
+      have floor : 14 ≤ rect G S R := by omega
+      apply four_attachment_sum G ht R S sr four sz independent cap he floor k
+      intro y
+      have z := costs y
+      rw [four] at z
+      exact z
   have h := sum_le_sum (s := T) (fun y _ => (costs y).2.2)
-  simp only [sum_add_distrib,← mul_sum,sum_const,Nat.nsmul_eq_mul,total] at h
+  simp only [sum_add_distrib,← mul_sum,sum_const,Nat.nsmul_eq_mul] at h
   have lim : S.card ≤ 10 := by omega
-  generalize es : S.card = s at sizes inside h small four lim
+  generalize es : S.card = s at sizes inside h small four lim total
   interval_cases s <;> omega
+
+private theorem regular_attachment (ht : G.CliqueFree 3) (R : Finset V) (sz : R.card = 10)
+    (reg : ∀ y ∈ R, (G.neighborFinset y ∩ R).card = 4) (x : V) :
+    let P (y : V) := G.neighborFinset y ∩ R
+    let Q (y : V) := R \ P y
+    ∑ y ∈ R, (splitTerm G (P y) (Q y) false x + splitTerm G (P y) (Q y) true x) ≤ 24 := by
+  apply attachment_average G ht R sz 0 (by decide) (Or.inl rfl) (fun y hy => (reg y hy).le) _ x
+  intro S sub
+  have h := sum_congr (rfl : S=S) (fun y hy => (arc_on G y R).trans (reg y (sub hy)))
+  simp [rect,h]
 
 /-- If the ten vertices left outside a degree-eleven closed neighborhood
 induce a four-regular graph, at most 17 undirected edges need be removed. -/
@@ -2438,6 +2579,207 @@ theorem degree_eleven_all_21 (ht : G.CliqueFree 3) (hn : Fintype.card V = 22)
   intro R he
   exact degree_eleven_residual_ge_twenty G ht hn v dv ((by decide : 20 ≤ 21).trans he.ge)
 
+/-- At order ten with nineteen edges, either an edge has degree sum at
+least nine, or all degrees are at most four. In the latter case the sum
+of the deficits below four is exactly two. -/
+theorem nineteen_no_pair_degrees (hn : Fintype.card V = 10) (he : G.edgeFinset.card=19)
+    (no : ∀ x y, G.Adj x y → G.degree x + G.degree y < 9) :
+    (∀ x, G.degree x ≤ 4) ∧ (∑ x, (4-G.degree x)) = 2 := by
+  classical
+  have ds : (∑ x,G.degree x) = 38 := by rw [G.sum_degrees_eq_twice_card_edges,he]
+  obtain ⟨point,up⟩ := edge_sum_moment G no
+  rw [ds] at up
+  let low := univ.filter (fun x => G.degree x ≤ 3)
+  let moment := ∑ x, G.degree x * G.degree x
+  change moment + moment ≤ 8*38 at up
+  have inLow (x) : x ∈ low ↔ G.degree x ≤ 3 := by simp [low]
+  let f (x : V) := 9*G.degree x + (if x ∈ low then 2 else 0)
+  have tangent (x : V) : f x ≤ G.degree x * G.degree x + 20 := by
+    simp only [f,inLow]
+    have small := G.degree_lt_card_verts x
+    rw [hn] at small
+    generalize G.degree x = d at small ⊢
+    interval_cases d <;> decide
+  have sumF : ∑ x, f x = 9*38 + low.card*2 := by
+    simp only [f,sum_add_distrib,← mul_sum,ds]
+    congr 1
+    rw [sum_ite_mem]; simp
+  have sumR : (∑ x, (G.degree x * G.degree x + 20)) = moment + 200 := by
+    simp [sum_add_distrib,moment,hn]
+  have tot := sum_le_sum (s := (univ : Finset V)) (fun x _ => tangent x)
+  rw [sumF,sumR] at tot
+  have lc : low.card ≤ 5 := by omega
+  have biglow (x) (h : 5 ≤ G.degree x) : G.neighborFinset x ⊆ low := by
+    intro y hy
+    apply (inLow y).mpr
+    have := no x y ((G.mem_neighborFinset x y).mp hy)
+    omega
+  have upper (x : V) : G.degree x ≤ 5 := by
+    by_contra! h
+    have k := card_le_card (biglow x (by omega))
+    rw [G.card_neighborFinset_eq_degree] at k
+    omega
+  have cap (v : V) : G.degree v ≤ 4 := by
+    by_contra! high
+    have k := card_le_card (biglow v high)
+    rw [G.card_neighborFinset_eq_degree] at k
+    have l5 : low.card = 5 := by omega
+    have exactT := sharp_at tangent (by rw [sumF,sumR]; omega)
+    have atLeast (x : V) : 3 ≤ G.degree x := by
+      have e := exactT x
+      simp only [f,inLow] at e
+      have u := upper x
+      generalize G.degree x = d at u e ⊢
+      interval_cases d <;> first | decide | norm_num at e
+    have exactP := sharp_at point (by
+      rw [sum_add_distrib,sum_scores,← mul_sum,ds]
+      change moment+moment = 8*38
+      omega)
+    have every {x y : V} (edge : G.Adj x y) : G.degree x + G.degree y = 8 := by
+      have tight := exactP x
+      rw [score_eq_sum] at tight
+      let t (z : V) := if z ∈ G.neighborFinset x then G.degree x + G.degree z else 0
+      let lim (z : V) := if z ∈ G.neighborFinset x then 8 else 0
+      have le (z : V) : t z ≤ lim z := by
+        by_cases h : z ∈ G.neighborFinset x
+        · simpa only [t,lim,if_pos h] using Nat.le_of_lt_succ (no x z ((G.mem_neighborFinset x z).mp h))
+        · simp only [t,lim,if_neg h,le_refl]
+      have eq := sharp_at le (by
+        simp only [t,lim,sum_ite_mem,univ_inter,sum_add_distrib,sum_const,Nat.nsmul_eq_mul,G.card_neighborFinset_eq_degree]
+        omega) y
+      simpa only [t,lim,if_pos ((G.mem_neighborFinset x y).mpr edge)] using eq
+    let mid := univ.filter (fun x => G.degree x = 4)
+    have inm (x) : x ∈ mid ↔ G.degree x = 4 := by simp [mid]
+    have dj : Disjoint low mid := disjoint_left.mpr fun x hx hy => by
+      have := (inLow x).mp hx
+      have := (inm x).mp hy
+      omega
+    have vout : v ∉ low ∪ mid := by
+      simp only [mem_union,inLow,inm]; omega
+    have proper : low ∪ mid ≠ univ := fun e => vout (e ▸ mem_univ v)
+    have mcap := card_lt_card (ssubset_univ_iff.mpr proper)
+    rw [card_union_of_disjoint dj,card_univ,hn,l5] at mcap
+    have noMid (x : V) : G.degree x ≠ 4 := by
+      intro e
+      have sub : insert x (G.neighborFinset x) ⊆ mid := by
+        intro y hy
+        rcases mem_insert.mp hy with rfl | hy
+        · exact (inm _).mpr e
+        · have z := every ((G.mem_neighborFinset x y).mp hy)
+          exact (inm y).mpr (by omega)
+      have size := card_le_card sub
+      rw [card_insert_of_notMem (by simp),G.card_neighborFinset_eq_degree,e] at size
+      omega
+    have eqdeg (x : V) : G.degree x = if x ∈ low then 3 else 5 := by
+      have := noMid x
+      have := upper x
+      have := atLeast x
+      by_cases h : x ∈ low
+      · rw [if_pos h]; have := (inLow x).mp h; omega
+      · rw [if_neg h]; have l : ¬ G.degree x ≤ 3 := fun z => h ((inLow x).mpr z); omega
+    have count := sum_congr (rfl : (univ : Finset V) = univ) (fun x _ => eqdeg x)
+    rw [ds,sum_ite] at count
+    simp only [sum_const,Nat.nsmul_eq_mul,filter_mem_eq_inter,univ_inter,
+      filter_notMem_eq_sdiff,← compl_eq_univ_sdiff,card_compl,hn,l5] at count
+    omega
+  refine ⟨cap,?_⟩
+  have e := sum_congr (rfl : (univ : Finset V) = univ) (fun x _ => Nat.sub_add_cancel (cap x))
+  simp only [sum_add_distrib,ds,sum_const,Nat.nsmul_eq_mul,card_univ,hn] at e
+  omega
+
+
+/-- At nineteen residual edges, the degree-eleven case reduces to an
+adjacent pair of residual degree sum at least nine. -/
+theorem degree_eleven_nineteen_cover (ht : G.CliqueFree 3) (hn : Fintype.card V = 22)
+    (v : V) (dv : G.degree v = 11) :
+    let R := (G.neighborFinset v)ᶜ.erase v
+    let H := G.comap (Subtype.val : R → V)
+    H.edgeFinset.card = 19 → (∃ c, loss G c ≤ 34) ∨
+      ∃ a b : R, H.Adj a b ∧ 9 ≤ H.degree a + H.degree b := by
+  classical
+  intro R H he
+  by_cases pair : ∃ a b : R, H.Adj a b ∧ 9 ≤ H.degree a + H.degree b
+  · exact Or.inr pair
+  push Not at pair
+  left
+  have sz : R.card = 10 := by
+    change ((G.neighborFinset v)ᶜ.erase v).card = 10
+    rw [card_erase_of_mem (by simp),card_compl,hn,G.card_neighborFinset_eq_degree,dv]
+  obtain ⟨hcap,hdef⟩ := nineteen_no_pair_degrees H (by simpa using sz) he pair
+  let U := G.neighborFinset v
+  let P (y : V) := G.neighborFinset y ∩ R
+  let Q (y : V) := R \ P y
+  let d (y : V) := (P y).card
+  have deg (y : R) : d y = H.degree y := by
+    calc
+      _ = ∑ t ∈ R, arc G y t := (arc_on G y R).symm
+      _ = ∑ t : R, arc G y t := (sum_coe_sort R _).symm
+      _ = _ := arc_sum H y
+  have cap (y) (hy : y ∈ R) : d y ≤ 4 := (deg ⟨y,hy⟩).trans_le (hcap _)
+  have deficit : (∑ y ∈ R, (4-d y)) = 2 := by
+    calc
+      _ = ∑ y : R, (4 - d y) := (sum_coe_sort R _).symm
+      _ = ∑ y : R, (4 - H.degree y) := sum_congr rfl (fun y _ => congrArg (fun n : ℕ => 4-n) (deg y))
+      _ = 2 := hdef
+  have core : rect G R R = 38 := by rw [induced_rect]; change 2*H.edgeFinset.card=38; omega
+  have rows (S : Finset V) (sub : S ⊆ R) : S.card*4 ≤ rect G S R + 2 := by
+    have f := sum_congr (rfl : S=S) (fun y hy => Nat.sub_add_cancel (cap y (sub hy)))
+    have b := sum_le_sum_of_subset_of_nonneg sub (fun y _ _ => Nat.zero_le (4-d y))
+    rw [deficit] at b
+    have e : ∑ y ∈ S, d y = rect G S R := sum_congr rfl fun y _ => (arc_on G y R).symm
+    simp only [sum_add_distrib,sum_const,Nat.nsmul_eq_mul,e] at f
+    omega
+  let m (y : V) := rect G (P y) (P y) + rect G (Q y) (Q y)
+  have balance (y : V) : m y + 2*rect G (P y) R = 38 := by
+    have split : P y ∪ Q y = R := union_sdiff_of_subset inter_subset_right
+    have dis : Disjoint (P y) (Q y) := disjoint_sdiff
+    have ind : rect G (P y) (P y) = 0 := rect_independent G _ (by
+      intro i hi j hj ij
+      exact ht _ (SimpleGraph.is3Clique_triple_iff.mpr ⟨(G.mem_neighborFinset y i).mp (mem_inter.mp hi).1,
+        (G.mem_neighborFinset y j).mp (mem_inter.mp hj).1,ij⟩))
+    have decomp := rect_union_square G (P y) (Q y) dis
+    rw [split,core] at decomp
+    have eq : rect G (P y) R = rect G (P y) (P y) + rect G (P y) (Q y) := by
+      conv_lhs => rw [show R = P y ∪ Q y from split.symm]
+      unfold rect; simp_rw [sum_union dis]; rw [sum_add_distrib]
+    dsimp only [m]; omega
+  have summ : (∑ y ∈ R, rect G (P y) R) = ∑ y ∈ R, d y * d y := by
+    have row (y : V) : rect G (P y) R = ∑ t ∈ R, arc G y t * d t := by
+      have eq : P y = R.filter (G.Adj y) := by ext t; simp [P,and_comm]
+      unfold rect; simp_rw [arc_on]
+      rw [eq,sum_filter]; apply sum_congr rfl; intro t _; simp [arc,ite_mul,d,P]
+    simp_rw [row]; rw [sum_comm]
+    apply sum_congr rfl; intro t _
+    simp_rw [← sum_mul,arc_symm G _ t,arc_on]; rfl
+  have lower (y) (hy : y ∈ R) : 7*d y ≤ d y*d y + 12 := by
+    have k := cap y hy
+    generalize d y=t at k ⊢; interval_cases t <;> decide
+  have totalDeg : ∑ y ∈ R, d y = 38 := by
+    rw [← core]; exact sum_congr rfl (fun y _ => (arc_on G y R).symm)
+  have low := sum_le_sum (s := R) lower
+  simp only [← mul_sum,totalDeg,sum_add_distrib,sum_const,Nat.nsmul_eq_mul,sz] at low
+  have msum := sum_congr (rfl : R=R) (fun y _ => balance y)
+  simp only [sum_add_distrib,← mul_sum,summ,sum_const,Nat.nsmul_eq_mul,sz] at msum
+  let k (y x : V) := splitTerm G (P y) (Q y) false x + splitTerm G (P y) (Q y) true x
+  by_contra! bad
+  have floor (y : V) : 36 ≤ m y + ∑ x ∈ U, k y x := by
+    have cost (b : Bool) : 36 ≤ m y + 2*∑ x ∈ U, splitTerm G (P y) (Q y) b x := by
+      obtain ⟨c,e⟩ := split_extension G ht v (P y) (Q y) (union_sdiff_of_subset inter_subset_right) disjoint_sdiff b
+      have := bad c
+      have := loss_twice G c
+      change loss G c = m y + 2 * ∑ x ∈ U, splitTerm G (P y) (Q y) b x at e
+      omega
+    have h := cost true; have f := cost false
+    change 36 ≤ m y + ∑ x ∈ U, (_+_)
+    rw [sum_add_distrib]; omega
+  have lo := sum_le_sum (s := R) (fun y _ => floor y)
+  rw [sum_add_distrib,sum_comm (s := R) (t := U)] at lo
+  have hi := sum_le_sum (s := U) (fun x _ => attachment_average G ht R sz 2 (by decide) (Or.inr core) cap rows x)
+  change ∑ x ∈ U, ∑ y ∈ R, k y x ≤ ∑ _x ∈ U, 24 at hi
+  have cu : U.card = 11 := (G.card_neighborFinset_eq_degree v).trans dv
+  simp only [sum_const,Nat.nsmul_eq_mul,sz,cu] at lo hi
+  omega
+
 end DenseNeighborhoodCut
 
 #print axioms DenseNeighborhoodCut.neighborhood_identity
@@ -2479,3 +2821,7 @@ end DenseNeighborhoodCut
 #print axioms DenseNeighborhoodCut.degree_eleven_residual_ge_twenty
 
 #print axioms DenseNeighborhoodCut.degree_eleven_bipartite_ge_nineteen
+
+#print axioms DenseNeighborhoodCut.nineteen_no_pair_degrees
+
+#print axioms DenseNeighborhoodCut.degree_eleven_nineteen_cover
