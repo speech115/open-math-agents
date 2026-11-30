@@ -236,6 +236,121 @@ theorem count_five (A n : ℤ) (hA : 5 ∣ A) (hn : ¬ 5 ∣ n) (r : ℕ) :
   rw [hbase]
   norm_num
 
+section FiniteField
+
+variable {K : Type*} [Field K]
+
+/-- Rotate the binary form by a vector of nonzero norm. -/
+private def rotate (a b : K) (h : a^2+b^2 ≠ 0) : K × K ≃ K × K where
+  toFun v := (a*v.1+b*v.2,b*v.1-a*v.2)
+  invFun v := ((a*v.1+b*v.2)/(a^2+b^2),(b*v.1-a*v.2)/(a^2+b^2))
+  left_inv := by rintro ⟨x,y⟩; apply Prod.ext <;> dsimp <;> field_simp <;> ring
+  right_inv := by rintro ⟨x,y⟩; apply Prod.ext <;> dsimp <;> field_simp <;> ring
+
+private def splitForm (A : K) (hA : A ≠ 0) (h2 : (2:K) ≠ 0) : (K × K) × K ≃ K × K × K where
+  toFun v := (A*v.2+v.1.1,A*v.2-v.1.1,v.1.2)
+  invFun v := (((v.1-v.2.1)/2,v.2.2),(v.1+v.2.1)/(2*A))
+  left_inv := by
+    rintro ⟨⟨x,y⟩,z⟩
+    apply Prod.ext
+    · apply Prod.ext <;> dsimp
+      field_simp
+      ring
+    · dsimp; field_simp; ring
+  right_inv := by
+    rintro ⟨u,v,w⟩
+    apply Prod.ext
+    · dsimp; field_simp; ring
+    · apply Prod.ext <;> dsimp
+      field_simp
+      ring
+
+private abbrev SplitSolutions (s : K) := {v : K × K × K // v.1*v.2.1 = s + v.2.2^2}
+
+private def ternarySplit (A n a b : K) (hA : A ≠ 0) (h2 : (2:K) ≠ 0) (hab : a^2+b^2 = -A) :
+    {v : K × K × K // v.1^2+v.2.1^2+A*v.2.2^2=n} ≃ SplitSolutions (A*n) := by
+  have hnorm : a^2+b^2 ≠ 0 := hab ▸ neg_ne_zero.mpr hA
+  let e := (Equiv.prodAssoc K K K).symm |>.trans ((rotate a b hnorm).prodCongr (Equiv.refl K))
+    |>.trans (splitForm A hA h2)
+  refine e.subtypeEquiv ?_
+  rintro ⟨x,y,z⟩
+  change x^2+y^2+A*z^2=n ↔ (A*z+(a*x+b*y))*(A*z-(a*x+b*y))= A*n+(b*x-a*y)^2
+  have hid : (A*z+(a*x+b*y))*(A*z-(a*x+b*y))-(A*n+(b*x-a*y)^2) =
+      A*(x^2+y^2+A*z^2-n) := by linear_combination -(x^2+y^2)*hab
+  rw [← sub_eq_zero, ← sub_eq_zero (a := (A*z+_)*_), hid, mul_eq_zero, or_iff_right hA]
+
+/-- Nonzero first coordinate gives a free pair (unit, w). At zero the
+second coordinate is free and w must be a square root of -s. -/
+private noncomputable def splitCountEquiv (s : K) :
+    SplitSolutions s ≃ (Kˣ × K) ⊕ (K × {w : K // w^2 = -s}) := by
+  classical
+  refine Equiv.symm { toFun := ?_, invFun := ?_, left_inv := ?_, right_inv := ?_ }
+  · rintro (⟨u,w⟩ | ⟨v,w,hw⟩)
+    · exact ⟨(u,(s+w^2)/(u:K),w),by field_simp⟩
+    · exact ⟨(0,v,w),by dsimp; rw [hw]; ring⟩
+  · rintro ⟨⟨u,v,w⟩,h⟩
+    exact if hu : u = 0 then Sum.inr (v,⟨w,by simpa [hu,eq_neg_iff_add_eq_zero,add_comm] using h.symm⟩)
+      else Sum.inl (Units.mk0 u hu,w)
+  · rintro (⟨u,w⟩ | ⟨v,w,hw⟩) <;> simp
+  · rintro ⟨⟨u,v,w⟩,h⟩
+    change u*v = s+w^2 at h
+    by_cases hu : u = 0
+    · subst u; simp
+    · simp [hu,← h]
+
+end FiniteField
+
+/-- Base count of the ternary form at every odd prime not dividing A.
+The quadratic character is zero at the zero target. -/
+theorem count_prime (p : ℕ) [Fact p.Prime] (hp : p ≠ 2) (A n : ℤ) (hA : ¬ (p:ℤ) ∣ A) :
+    (Nat.card (Representations p A n) : ℤ) =
+      (p:ℤ)^2 + p * quadraticChar (ZMod p) (-(A:ZMod p)*n) := by
+  classical
+  let K := ZMod p
+  have hA' : (A:K) ≠ 0 := fun h => hA ((ZMod.intCast_zmod_eq_zero_iff_dvd _ _).mp h)
+  have h2 : (2:K) ≠ 0 := by
+    rw [show (2:K) = ((2:ℕ):K) by norm_num, ne_eq, ZMod.natCast_eq_zero_iff]
+    exact fun h => hp ((Nat.prime_dvd_prime_iff_eq Fact.out Nat.prime_two).mp h)
+  obtain ⟨a,b,hab⟩ := ZMod.sq_add_sq p (-(A:K))
+  let e := (residueDigit p).symm
+  let eqv := e.prodCongr (e.prodCongr e)
+  have E : Representations p A n ≃ {v : K × K × K // v.1^2+v.2.1^2+(A:K)*v.2.2^2=n} :=
+    eqv.subtypeEquiv (by
+      rintro ⟨x,y,z⟩
+      change _ ↔ (x.val:K)^2+(y.val:K)^2+(A:K)*(z.val:K)^2=n
+      rw [← ZMod.intCast_eq_intCast_iff]
+      push_cast
+      rfl)
+  rw [Nat.card_congr ((E.trans (ternarySplit _ _ a b hA' h2 hab)).trans (splitCountEquiv _)),
+    Nat.card_sum, Nat.card_prod, Nat.card_prod]
+  have hroots := quadraticChar_card_sqrts (F := K) (by simpa only [K, ZMod.ringChar_zmod_n] using hp) (-(A:K)*(n:K))
+  have hr : (Nat.card {w : K // w^2 = -((A:K)*(n:K))} : ℤ) =
+      quadraticChar K (-(A:K)*(n:K)) + 1 := by
+    rw [Set.toFinset_card, ← Nat.card_eq_fintype_card] at hroots
+    rw [← neg_mul]
+    convert hroots using 2
+    apply Nat.card_congr
+    exact Equiv.subtypeEquivRight (fun _ => Iff.rfl)
+  push_cast
+  rw [hr]
+  have hu : Nat.card Kˣ = p-1 := by rw [Nat.card_eq_fintype_card]; exact ZMod.card_units p
+  have hk : Nat.card K = p := Nat.card_zmod p
+  rw [hu,hk,Nat.cast_sub (Fact.out : p.Prime).one_le]
+  push_cast
+  ring
+
+/-- Combining the finite-field count with regular lifting gives the
+complete local count at p not dividing 2An. -/
+theorem count_good_powers (p : ℕ) [Fact p.Prime] (hp : p ≠ 2)
+    (A n : ℤ) (hA : ¬ (p:ℤ) ∣ A) (hn : ¬ (p:ℤ) ∣ n) (r : ℕ) :
+    (Nat.card (Representations (p^(r+1)) A n) : ℤ) =
+      ((p:ℤ)^2 + p * quadraticChar (ZMod p) (-(A:ZMod p)*n)) * ((p:ℤ)^2)^r := by
+  rw [count_at_unit p hp A n hn, Nat.cast_mul, count_prime p hp A n hA]
+  push_cast
+  rfl
+
+#print axioms count_good_powers
+#print axioms count_prime
 #print axioms count_at_unit
 #print axioms count_five
 #print axioms count_singular_lifts
