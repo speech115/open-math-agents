@@ -179,4 +179,177 @@ theorem sha_dyadic_bound {E F : WeierstrassCurve.Affine ℚ}
 
 #print axioms shaMap_comp_apply
 #print axioms sha_dyadic_bound
+
+section Coefficients
+variable {G H : Type} [Group G] [TopologicalSpace G] [IsTopologicalGroup G]
+  [Group H] [TopologicalSpace H] [IsTopologicalGroup H]
+  (j : H →ₜ* G) {X : TopRep ℤ G} {Y : TopRep ℤ H}
+
+private theorem resolution_add (h k : res (j : H →* G) X ⟶ Y) (i : ℕ) :
+    resolutionMap j (X := X) (h+k) i = resolutionMap j (X := X) h i +
+      resolutionMap j (X := X) k i := by
+  induction i with
+  | zero => rfl
+  | succ i ih =>
+    rw [resolutionMap_succ, resolutionMap_succ, resolutionMap_succ, ih]
+    rfl
+
+private theorem cochains_add (h k : res (j : H →* G) X ⟶ Y) :
+    cochainsMap j (X := X) (h+k) = cochainsMap j (X := X) h + cochainsMap j (X := X) k := by
+  ext i : 1
+  rw [HomologicalComplex.add_f_apply, cochainsMap_f, resolution_add]
+  rfl
+
+/-- Continuous cohomology is additive in the coefficient morphism, including
+when the group is changed by restriction along j. -/
+theorem map_add_coeff (h k : res (j : H →* G) X ⟶ Y) (n : ℕ) :
+    ContinuousCohomology.map j (X := X) (h+k) n =
+    ContinuousCohomology.map j (X := X) h n + ContinuousCohomology.map j (X := X) k n := by
+  unfold ContinuousCohomology.map
+  rw [cochains_add, HomologicalComplex.homologyMap_add]
+
+theorem map_nsmul_coeff (h : res (j : H →* G) X ⟶ Y) (d n : ℕ) :
+    ContinuousCohomology.map j (X := X) (d • h) n =
+    d • ContinuousCohomology.map j (X := X) h n := by
+  let f : (res (j : H →* G) X ⟶ Y) →+ (continuousCohomology n X ⟶ continuousCohomology n Y) :=
+    AddMonoidHom.mk' (fun h => ContinuousCohomology.map j (X := X) h n)
+      (fun h k => map_add_coeff j h k n)
+  exact f.map_nsmul d h
+
+end Coefficients
+
+theorem shaMap_scalar {E : WeierstrassCurve.Affine ℚ} (d : ℕ) (x : E.tateShafarevich) :
+    shaMap (d • 𝟙 E.galoisRepresentation) x = d • x := by
+  apply Subtype.ext
+  change (ContinuousCohomology.map (ContinuousMonoidHom.id _) (X := E.galoisRepresentation)
+    (d • 𝟙 E.galoisRepresentation) 1).hom x.val = d • x.val
+  have eq := map_nsmul_coeff (X := E.galoisRepresentation) (ContinuousMonoidHom.id _)
+    (𝟙 E.galoisRepresentation) d 1
+  apply (congrArg (fun a : continuousCohomology 1 E.galoisRepresentation ⟶
+      continuousCohomology 1 E.galoisRepresentation => a.hom x.val) eq).trans
+  rw [ContinuousCohomology.map_id, TopModuleCat.hom_nsmul]
+  rfl
+
+theorem sha_bound_of_rep_composite {E F : WeierstrassCurve.Affine ℚ}
+    (h : E.galoisRepresentation ⟶ F.galoisRepresentation)
+    (k : F.galoisRepresentation ⟶ E.galoisRepresentation) {v u M : ℕ}
+    (scalar : CategoryStruct.comp h k = (2^v*u) • 𝟙 E.galoisRepresentation)
+    (cop : u.Coprime 2) [Finite (layer E.tateShafarevich (2^v))]
+    (finiteF : ∀ n : ℕ, Finite (layer F.tateShafarevich (2^n)))
+    (boundF : ∀ n : ℕ, Nat.card (layer F.tateShafarevich (2^n)) ≤ M) (n : ℕ) :
+    Nat.card (layer E.tateShafarevich (2^n)) ≤ M * Nat.card (layer E.tateShafarevich (2^v)) :=
+  dyadic_bound (shaMap h) (shaMap k)
+    (fun x => (shaMap_comp_apply h k x).trans (scalar ▸ shaMap_scalar _ x)) cop finiteF boundF n
+
+#print axioms map_add_coeff
+#print axioms map_nsmul_coeff
+#print axioms shaMap_scalar
+#print axioms sha_bound_of_rep_composite
+
+/-- Package a Galois-equivariant additive map of geometric points, with the
+discrete topology used in the catalogue, as a coefficient morphism. -/
+noncomputable def representationHom {E F : WeierstrassCurve.Affine ℚ}
+    (f : E.galoisRepresentation →+ F.galoisRepresentation)
+    (equivariant : ∀ (σ : Field.absoluteGaloisGroup ℚ) (P : E.galoisRepresentation),
+      f (E.galoisRepresentation.ρ σ P) = F.galoisRepresentation.ρ σ (f P)) :
+    E.galoisRepresentation ⟶ F.galoisRepresentation := by
+  classical
+  letI : DiscreteTopology E.galoisRepresentation := ⟨rfl⟩
+  exact TopRep.ofHom (ρ := E.galoisRepresentation.ρ) (σ := F.galoisRepresentation.ρ) {
+    toContinuousLinearMap := ⟨f.toIntLinearMap, continuous_of_discreteTopology⟩
+    isIntertwining' := fun σ => ContinuousLinearMap.ext (fun P => equivariant σ P) }
+
+private theorem representationHom_comp_scalar {E F : WeierstrassCurve.Affine ℚ}
+    (f : E.galoisRepresentation →+ F.galoisRepresentation)
+    (g : F.galoisRepresentation →+ E.galoisRepresentation)
+    (ef : ∀ σ P, f (E.galoisRepresentation.ρ σ P) = F.galoisRepresentation.ρ σ (f P))
+    (eg : ∀ σ P, g (F.galoisRepresentation.ρ σ P) = E.galoisRepresentation.ρ σ (g P))
+    (d : ℕ) (gf : ∀ P, g (f P) = d • P) :
+    CategoryStruct.comp (representationHom f ef) (representationHom g eg) =
+      d • 𝟙 E.galoisRepresentation := by
+  apply TopRep.hom_ext
+  ext P
+  change g (f P) = _
+  apply (gf P).trans
+  clear gf
+  induction d with
+  | zero => simp only [zero_smul, hom_zero]; rfl
+  | succ d ih =>
+    rw [succ_nsmul, succ_nsmul, hom_add]
+    change d • P + P = ((d • 𝟙 E.galoisRepresentation).hom P) + P
+    exact congrArg (fun z => z + P) ih
+
+/-- A pointwise scalar identity on geometric points suffices even when the
+scalar degree is even. No cohomology identity is taken as input. -/
+theorem sha_bound_of_point_maps {E F : WeierstrassCurve.Affine ℚ}
+    (f : E.galoisRepresentation →+ F.galoisRepresentation)
+    (g : F.galoisRepresentation →+ E.galoisRepresentation)
+    (ef : ∀ σ P, f (E.galoisRepresentation.ρ σ P) = F.galoisRepresentation.ρ σ (f P))
+    (eg : ∀ σ P, g (F.galoisRepresentation.ρ σ P) = E.galoisRepresentation.ρ σ (g P))
+    {v u M : ℕ} (gf : ∀ P, g (f P) = (2^v*u) • P) (cop : u.Coprime 2)
+    [Finite (layer E.tateShafarevich (2^v))]
+    (finiteF : ∀ n : ℕ, Finite (layer F.tateShafarevich (2^n)))
+    (boundF : ∀ n : ℕ, Nat.card (layer F.tateShafarevich (2^n)) ≤ M) (n : ℕ) :
+    Nat.card (layer E.tateShafarevich (2^n)) ≤ M * Nat.card (layer E.tateShafarevich (2^v)) :=
+  sha_bound_of_rep_composite (representationHom f ef) (representationHom g eg)
+    (representationHom_comp_scalar f g ef eg _ gf) cop finiteF boundF n
+
+#print axioms sha_bound_of_point_maps
+
+/-- Fibres of doubling on the next layer inject into the first layer after
+choosing one preimage in each nonempty fibre. -/
+private noncomputable def doubleEmbedding (A : Type*) [AddCommGroup A] (n : ℕ) :
+    layer A (2^(n+1)) ↪ layer A (2^n) × layer A 2 := by
+  classical
+  let sectionPoint (y : A) : A := if h : ∃ z : A, 2 • z = y then h.choose else 0
+  have section_eq (x : A) : 2 • sectionPoint (2 • x) = 2 • x := by
+    have ex : ∃ z : A, 2 • z = 2 • x := ⟨x,rfl⟩
+    simpa only [sectionPoint, dif_pos ex] using ex.choose_spec
+  refine ⟨fun x => (⟨2 • x.val, ?_⟩, ⟨x.val - sectionPoint (2 • x.val), ?_⟩), ?_⟩
+  · rw [← mul_nsmul, ← pow_succ']
+    exact x.property
+  · rw [nsmul_sub, section_eq, sub_self]
+  · intro x y eq
+    have hx := congrArg (fun z : layer A (2^n) × layer A 2 => z.1.val) eq
+    have hy := congrArg (fun z : layer A (2^n) × layer A 2 => z.2.val) eq
+    change 2 • x.val = 2 • y.val at hx
+    change x.val - sectionPoint (2 • x.val) = y.val - sectionPoint (2 • y.val) at hy
+    rw [hx] at hy
+    exact Subtype.ext (sub_left_inj.mp hy)
+
+theorem dyadic_card_from_two (A : Type*) [AddCommGroup A] [Finite (layer A 2)] (n : ℕ) :
+    Finite (layer A (2^n)) ∧ Nat.card (layer A (2^n)) ≤ Nat.card (layer A 2)^n := by
+  induction n with
+  | zero =>
+    have : Subsingleton (layer A (2^0)) := ⟨fun x y => Subtype.ext (by
+      have hx : x.val = 0 := by simpa using x.property
+      have hy : y.val = 0 := by simpa using y.property
+      exact hx.trans hy.symm)⟩
+    exact ⟨inferInstance, by rw [Nat.card_of_subsingleton (⟨0, nsmul_zero _⟩ : layer A (2^0)), pow_zero]⟩
+  | succ n ih =>
+    let := ih.1
+    let emb := doubleEmbedding A n
+    refine ⟨Finite.of_injective emb emb.injective, ?_⟩
+    have le := Nat.card_le_card_of_injective emb emb.injective
+    rw [Nat.card_prod] at le
+    rw [pow_succ]
+    exact le.trans (Nat.mul_le_mul_right _ ih.2)
+
+/-- The arithmetic finiteness inputs reduce to the two first layers. -/
+theorem sha_bound_from_two {E F : WeierstrassCurve.Affine ℚ}
+    (f : E.galoisRepresentation →+ F.galoisRepresentation)
+    (g : F.galoisRepresentation →+ E.galoisRepresentation)
+    (ef : ∀ σ P, f (E.galoisRepresentation.ρ σ P) = F.galoisRepresentation.ρ σ (f P))
+    (eg : ∀ σ P, g (F.galoisRepresentation.ρ σ P) = E.galoisRepresentation.ρ σ (g P))
+    {v u M : ℕ} (gf : ∀ P, g (f P) = (2^v*u) • P) (cop : u.Coprime 2)
+    [Finite (layer E.tateShafarevich 2)] [Finite (layer F.tateShafarevich 2)]
+    (boundF : ∀ n : ℕ, Nat.card (layer F.tateShafarevich (2^n)) ≤ M) (n : ℕ) :
+    Nat.card (layer E.tateShafarevich (2^n)) ≤ M * Nat.card (layer E.tateShafarevich 2)^v := by
+  obtain ⟨fin,card⟩ := dyadic_card_from_two E.tateShafarevich v
+  exact (sha_bound_of_point_maps f g ef eg gf cop
+    (fun j => (dyadic_card_from_two F.tateShafarevich j).1) boundF n).trans
+    (Nat.mul_le_mul_left _ card)
+
+#print axioms dyadic_card_from_two
+#print axioms sha_bound_from_two
 end ShaDyadicTransfer
