@@ -420,6 +420,347 @@ theorem fin22 (G : SimpleGraph (Fin 22)) (ht : G.CliqueFree 3)
       (∑ i, ∑ j, if G.Adj i j ∧ c i = c j then (1 : ℕ) else 0) ≤ 34 :=
   fin22_from_97 G ht (by omega)
 
+/-- Count crossing edges from their endpoint in S, once per edge. -/
+theorem cut_identity (S : Finset V) :
+    loss G (fun x => decide (x ∈ S)) + 2 * ∑ x ∈ S, (G.neighborFinset x \ S).card =
+      2 * G.edgeFinset.card := by
+  classical
+  let c (x : V) := decide (x ∈ S)
+  let e (x y : V) : ℕ := if x ∈ S ∧ y ∉ S ∧ G.Adj x y then 1 else 0
+  have each (x y : V) :
+      (if G.Adj x y ∧ c x = c y then 1 else 0) + e x y + e y x = arc G x y := by
+    by_cases a : G.Adj x y <;> by_cases hx : x ∈ S <;> by_cases hy : y ∈ S <;>
+      simp [arc, e, c, G.adj_comm y x, a, hx, hy]
+  have row (x : V) : (∑ y, e x y) = if x ∈ S then (G.neighborFinset x \ S).card else 0 := by
+    by_cases hx : x ∈ S
+    · have eq : univ.filter (fun y => y ∉ S ∧ G.Adj x y) = G.neighborFinset x \ S := by
+        ext; simp [and_comm]
+      simp only [e,hx,true_and,if_true,sum_boole,Nat.cast_id,eq]
+    · simp [e,hx]
+  have base : (∑ x, ∑ y, e x y) = ∑ x ∈ S, (G.neighborFinset x \ S).card := by simp_rw [row]; simp
+  have rev : (∑ x, ∑ y, e y x) = ∑ x ∈ S, (G.neighborFinset x \ S).card := sum_comm.trans base
+  have total := congrArg (fun t : V → V → ℕ => ∑ x, ∑ y, t x y)
+    (funext fun x => funext fun y => each x y)
+  simp only [sum_add_distrib,base,rev,arc_sum,G.sum_degrees_eq_twice_card_edges] at total
+  change loss G c + _ = _
+  unfold loss
+  omega
+
+/-- Two disjoint classes of high-degree vertices. The vertices in A
+have no neighbors in A ∪ B, while a vertex of B can meet at most the
+other |B|-1 vertices there. -/
+private theorem two_class_cut (A B : Finset V) (disj : Disjoint A B)
+    (da : ∀ x ∈ A, G.degree x = 10) (db : ∀ x ∈ B, G.degree x = 9)
+    (sep : ∀ x ∈ A, ∀ y ∈ A ∪ B, ¬ G.Adj x y) :
+    A.card*10 + B.card*(10-B.card) ≤ ∑ x ∈ A ∪ B, (G.neighborFinset x \ (A ∪ B)).card := by
+  classical
+  rw [sum_union disj]
+  apply Nat.add_le_add
+  · have h (x) (hx : x ∈ A) : 10 ≤ (G.neighborFinset x \ (A ∪ B)).card := by
+      have s : G.neighborFinset x ⊆ G.neighborFinset x \ (A ∪ B) := fun y hy =>
+        mem_sdiff.mpr ⟨hy,fun h => sep x hx y h ((G.mem_neighborFinset x y).mp hy)⟩
+      simpa [da x hx] using card_le_card s
+    simpa using sum_le_sum (s := A) h
+  · have h (x) (hx : x ∈ B) : 10-B.card ≤ (G.neighborFinset x \ (A ∪ B)).card := by
+      have sub : G.neighborFinset x ∩ (A ∪ B) ⊆ B.erase x := by
+        intro y hy
+        obtain ⟨ng,inU⟩ := mem_inter.mp hy
+        have edge := (G.mem_neighborFinset x y).mp ng
+        refine mem_erase.mpr ⟨edge.ne.symm,?_⟩
+        rcases mem_union.mp inU with ha | hb
+        · exact (sep y ha x (mem_union_right _ hx) edge.symm).elim
+        · exact hb
+      have bd := card_le_card sub
+      rw [card_erase_of_mem hx] at bd
+      have eq := card_sdiff_add_card_inter (G.neighborFinset x) (A ∪ B)
+      rw [SimpleGraph.card_neighborFinset_eq_degree, db x hx] at eq
+      have pos := card_pos.mpr ⟨x,hx⟩
+      omega
+    simpa using sum_le_sum (s := B) h
+
+private theorem sharp_at {f g : V → ℕ} (le : ∀ x, f x ≤ g x)
+    (eq : ∑ x, f x = ∑ x, g x) (v : V) : f v = g v := by
+  by_contra h
+  have lt := sum_lt_sum (s := (univ : Finset V)) (fun x _ => le x)
+    ⟨v,mem_univ _,lt_of_le_of_ne (le v) h⟩
+  omega
+
+private theorem arc_on (x : V) (S : Finset V) :
+    ∑ y ∈ S, arc G x y = (G.neighborFinset x ∩ S).card := by
+  classical
+  have e : S.filter (fun y => G.Adj x y) = G.neighborFinset x ∩ S := by ext; simp [and_comm]
+  simp only [arc,sum_boole,Nat.cast_id,e]
+
+private theorem disjoint_neighborhoods (ht : G.CliqueFree 3) {x y : V} (h : G.Adj x y) :
+    Disjoint (G.neighborFinset x) (G.neighborFinset y) := by
+  classical
+  apply disjoint_left.mpr
+  intro z hz hy
+  exact ht _ (SimpleGraph.is3Clique_triple_iff.mpr
+    ⟨h,(G.mem_neighborFinset x z).mp hz,(G.mem_neighborFinset y z).mp hy⟩)
+
+/-- In the equality case, two degree-eight vertices have disjoint neighborhoods.
+Indeed, if they share a neighbor, that neighbor has six high-degree neighbors
+outside their union, so the two neighborhoods overlap in at least six vertices.
+Double counting gives only 24 intersections across all six low-degree vertices. -/
+private theorem low_pair (ht : G.CliqueFree 3) (L : Finset V) (size : L.card = 6)
+    (big : Lᶜ.card = 16) (dl : ∀ u ∈ L, G.degree u = 8)
+    (nbrs : ∀ u ∈ L, G.neighborFinset u ⊆ Lᶜ)
+    (three : ∀ x ∈ Lᶜ, (G.neighborFinset x ∩ L).card = 3)
+    (six : ∀ x ∈ Lᶜ, (G.neighborFinset x \ L).card = 6) :
+    ∃ u ∈ L, ∃ v ∈ L, Disjoint (G.neighborFinset u) (G.neighborFinset v) := by
+  classical
+  obtain ⟨u,hu⟩ := card_pos.mp (show 0 < L.card by omega)
+  let U := G.neighborFinset u
+  have cu : U.card = 8 := (G.card_neighborFinset_eq_degree u).trans (dl u hu)
+  refine ⟨u,hu,?_⟩
+  by_contra! bad
+  have overlap (v) (hv : v ∈ L) : 6 ≤ (G.neighborFinset v ∩ U).card := by
+    obtain ⟨x,hx,hy⟩ := not_disjoint_iff.mp (bad v hv)
+    have xu := ((G.mem_neighborFinset u x).mp hx).symm
+    have xv := ((G.mem_neighborFinset v x).mp hy).symm
+    have xhigh := nbrs u hu hx
+    let T := G.neighborFinset x \ L
+    let W := G.neighborFinset v ∪ U
+    have dis : Disjoint T W := by
+      apply disjoint_left.mpr
+      intro z hz hw
+      have hz' := (mem_sdiff.mp hz).1
+      rcases mem_union.mp hw with hvz | huz
+      · exact disjoint_left.mp (disjoint_neighborhoods G ht xv) hz' hvz
+      · exact disjoint_left.mp (disjoint_neighborhoods G ht xu) hz' huz
+    have sub : T ∪ W ⊆ Lᶜ := by
+      intro z hz
+      rcases mem_union.mp hz with h | h
+      · exact mem_compl.mpr (mem_sdiff.mp h).2
+      · rcases mem_union.mp h with h | h
+        · exact nbrs v hv h
+        · exact nbrs u hu h
+    have bound := card_le_card sub
+    rw [card_union_of_disjoint dis, big] at bound
+    have ct : T.card = 6 := six x xhigh
+    have unionSize := card_union_add_card_inter (G.neighborFinset v) U
+    change W.card + _ = _ at unionSize
+    rw [cu, SimpleGraph.card_neighborFinset_eq_degree,dl v hv] at unionSize
+    omega
+  have count : (∑ v ∈ L, (G.neighborFinset v ∩ U).card) = 24 := by
+    simp_rw [← arc_on]
+    rw [sum_comm]
+    calc
+      _ = ∑ x ∈ U, (G.neighborFinset x ∩ L).card := by
+        apply sum_congr rfl; intro x _
+        rw [← arc_on]
+        exact sum_congr rfl fun y _ => arc_symm G y x
+      _ = ∑ _x ∈ U, 3 := sum_congr rfl fun x hx => three x (nbrs u hu hx)
+      _ = 24 := by simp [cu]
+  have bound := sum_le_sum overlap
+  rw [count] at bound
+  simp [size] at bound
+
+private theorem degree_nine_96 (ht : G.CliqueFree 3) (hn : Fintype.card V = 22)
+    (deg : ∀ v, G.degree v ≤ 9) (ds : ∑ v, G.degree v = 192) (cap : ∀ v, score G v ≤ 78)
+    (indcap : ∀ S : Finset V, (∀ x ∈ S, ∀ y ∈ S, ¬ G.Adj x y) → ∑ x ∈ S, G.degree x ≤ 78) :
+    False := by
+  classical
+  have add (v : V) : (9-G.degree v) + G.degree v = 9 := Nat.sub_add_cancel (deg v)
+  have mass : ∑ v, (9 - G.degree v) = 6 := by
+    have e := sum_congr (s₁ := (univ : Finset V)) rfl (fun v _ => add v)
+    simp only [sum_add_distrib,ds,sum_const,card_univ,hn,Nat.nsmul_eq_mul] at e
+    omega
+  have cover (v : V) : 3 ≤ 3*(9-G.degree v) + missing G v := by
+    have lo := neighbor_nine G v
+    have hi := cap v
+    omega
+  have lim (x : V) : G.degree x * (9-G.degree x) ≤ 8 * (9-G.degree x) := by
+    by_cases low : G.degree x ≤ 8
+    · exact Nat.mul_le_mul_right _ low
+    · have zero : 9 - G.degree x = 0 := by omega
+      simp [zero]
+  have lb := sum_le_sum (s := (univ : Finset V)) (fun v _ => cover v)
+  have ub := sum_le_sum (s := (univ : Finset V)) (fun v _ => lim v)
+  simp only [sum_add_distrib,missing_sum,← mul_sum,mass,sum_const,card_univ,hn,Nat.nsmul_eq_mul] at lb ub
+  have tight (v : V) := sharp_at cover (by
+    simp only [sum_add_distrib,missing_sum,← mul_sum,mass,sum_const,card_univ,hn,Nat.nsmul_eq_mul]
+    omega) v
+  have prod (v : V) := sharp_at lim (by rw [← mul_sum,mass]; omega) v
+  have profile (v : V) : G.degree v = 8 ∨ G.degree v = 9 := by
+    have h := deg v
+    by_contra! h'
+    have strict := Nat.mul_lt_mul_of_pos_right (show G.degree v < 8 by omega)
+      (show 0 < 9-G.degree v by omega)
+    have := prod v
+    omega
+  let L := univ.filter (fun x => G.degree x = 8)
+  have memL (x : V) : x ∈ L ↔ G.degree x = 8 := by simp [L]
+  have low (v) (hv : v ∈ L) := (memL v).mp hv
+  have high (v) (hv : v ∈ Lᶜ) : G.degree v = 9 := (profile v).resolve_left
+    (fun e => (mem_compl.mp hv) ((memL v).mpr e))
+  have deficit (v : V) : (9 - G.degree v) = if G.degree v = 8 then 1 else 0 := by
+    rcases profile v with h | h <;> simp [h]
+  have size : L.card = 6 := by
+    simp_rw [deficit] at mass
+    simpa only [sum_boole,Nat.cast_id,L] using mass
+  have visit (v) : missing G v = (G.neighborFinset v ∩ L).card := by
+    calc
+      _ = ∑ x, if x ∈ G.neighborFinset v ∩ L then 1 else 0 := by
+        apply sum_congr rfl; intro x _
+        rw [deficit]
+        by_cases a : G.Adj v x <;> by_cases b : G.degree x = 8 <;> simp [arc,memL,a,b]
+      _ = _ := by
+        have eq : univ.filter (fun x => x ∈ G.neighborFinset v ∩ L) = G.neighborFinset v ∩ L := by
+          ext; simp
+        simpa only [sum_boole,Nat.cast_id] using congrArg Finset.card eq
+  have nbrs (u) (hu : u ∈ L) : G.neighborFinset u ⊆ Lᶜ := by
+    have e := tight u
+    rw [visit,low u hu] at e
+    have z : G.neighborFinset u ∩ L = ∅ := card_eq_zero.mp (by omega)
+    intro x hx
+    exact mem_compl.mpr (fun h => by have := mem_inter.mpr ⟨hx,h⟩; rw [z] at this; exact notMem_empty x this)
+  have three (x) (hx : x ∈ Lᶜ) : (G.neighborFinset x ∩ L).card = 3 := by
+    have e := tight x
+    rw [visit,high x hx] at e
+    omega
+  have six (x) (hx : x ∈ Lᶜ) : (G.neighborFinset x \ L).card = 6 := by
+    have e := card_sdiff_add_card_inter (G.neighborFinset x) L
+    rw [three x hx,SimpleGraph.card_neighborFinset_eq_degree,high x hx] at e
+    omega
+  obtain ⟨u,hu,v,hv,dis⟩ := low_pair G ht L size (by rw [card_compl,hn,size]) low nbrs three six
+  have nv : v ∉ G.neighborFinset u := fun h => (mem_compl.mp (nbrs u hu h)) hv
+  have independent : ∀ x ∈ insert v (G.neighborFinset u), ∀ y ∈ insert v (G.neighborFinset u), ¬ G.Adj x y := by
+    intro x hx y hy edge
+    rcases mem_insert.mp hx with ex | sx
+    · subst x
+      rcases mem_insert.mp hy with ey | sy
+      · subst y; exact G.loopless.irrefl _ edge
+      · exact disjoint_left.mp dis sy ((G.mem_neighborFinset v y).mpr edge)
+    · rcases mem_insert.mp hy with ey | sy
+      · subst y; exact disjoint_left.mp dis sx ((G.mem_neighborFinset v x).mpr edge.symm)
+      · exact ht _ (SimpleGraph.is3Clique_triple_iff.mpr
+          ⟨(G.mem_neighborFinset u x).mp sx,(G.mem_neighborFinset u y).mp sy,edge⟩)
+  have sumN : (∑ x ∈ G.neighborFinset u, G.degree x) = 72 := by
+    calc
+      _ = ∑ _x ∈ G.neighborFinset u, 9 := sum_congr rfl fun x hx => high x (nbrs u hu hx)
+      _ = 72 := by simp [low u hu]
+  have tooMany := indcap _ independent
+  rw [sum_insert nv,sumN,low v hv] at tooMany
+  omega
+
+/-- Every triangle-free graph of order 22 with 96 edges has a cut retaining at least 79 edges. -/
+theorem exactly_96 (ht : G.CliqueFree 3) (hn : Fintype.card V = 22)
+    (hm : G.edgeFinset.card = 96) : ∃ c : V → Bool, loss G c ≤ 34 := by
+  classical
+  by_contra! bad
+  have indcap (S : Finset V) (hS : ∀ x ∈ S, ∀ y ∈ S, ¬ G.Adj x y) :
+      ∑ x ∈ S, G.degree x ≤ 78 := by
+    have e := independent_identity G S hS
+    have b := bad (fun x => decide (x ∈ S))
+    rw [hm] at e
+    omega
+  have cap (v : V) : score G v ≤ 78 := by
+    have e := neighborhood_identity G ht v
+    have b := bad (color G v)
+    rw [hm] at e
+    omega
+  have ds : ∑ x, G.degree x = 192 := by rw [G.sum_degrees_eq_twice_card_edges,hm]
+  let D := ∑ x, (9 - G.degree x)
+  have squares := sum_le_sum (s := (univ : Finset V)) (fun v _ => cap v)
+  rw [sum_scores] at squares
+  simp only [sum_const,card_univ,hn,Nat.nsmul_eq_mul] at squares
+  have poly (d : ℕ) (hd : d < 22) : 19*d + 2*(9-d) ≤ d*d + 90 := by
+    interval_cases d <;> decide
+  have moment := sum_le_sum (s := (univ : Finset V)) (fun v _ =>
+    poly (G.degree v) (hn ▸ G.degree_lt_card_verts v))
+  simp only [sum_add_distrib, ← mul_sum, ds, sum_const, card_univ, hn, Nat.nsmul_eq_mul] at moment
+  have budget : D ≤ 24 := by dsimp [D]; omega
+  have eleven (v : V) : G.degree v ≤ 11 := by
+    have lo := neighbor_nine G v
+    have hi := cap v
+    have miss : missing G v ≤ D := missing_le_total G v
+    omega
+  have sep {x y : V} (xy : G.Adj x y) := adjacent_degree_bound G ht hn eleven
+    (fun v => by rw [hm]; have := cap v; omega) xy
+  have poly2 (d : ℕ) (hd : d < 22) :
+      18*d + 4*(if d ≤ 7 then 1 else 0) ≤ d*d + 81 := by interval_cases d <;> decide
+  have var := sum_le_sum (s := (univ : Finset V)) (fun v _ =>
+    poly2 (G.degree v) (hn ▸ G.degree_lt_card_verts v))
+  simp only [sum_add_distrib,← mul_sum,ds,sum_const,card_univ,hn,Nat.nsmul_eq_mul,sum_boole,Nat.cast_id] at var
+  have deg_cap (v : V) : G.degree v ≤ 10 := by
+    by_contra! above
+    have dv : G.degree v = 11 := by have := eleven v; omega
+    have sub : G.neighborFinset v ⊆ univ.filter (fun x => G.degree x ≤ 7) := by
+      intro x hx
+      have e := sep ((G.mem_neighborFinset v x).mp hx)
+      exact mem_filter.mpr ⟨mem_univ _,by omega⟩
+    have cnt := card_le_card sub
+    rw [SimpleGraph.card_neighborFinset_eq_degree,dv] at cnt
+    omega
+  by_cases nine : ∀ v, G.degree v ≤ 9
+  · exact degree_nine_96 G ht hn nine ds cap indcap
+  push Not at nine
+  obtain ⟨t,dt⟩ := nine
+  have ten : G.degree t = 10 := by have := deg_cap t; omega
+  let A := univ.filter (fun x => G.degree x = 10)
+  let B := univ.filter (fun x => G.degree x = 9)
+  have memA (x : V) : x ∈ A ↔ G.degree x = 10 := by simp [A]
+  have memB (x : V) : x ∈ B ↔ G.degree x = 9 := by simp [B]
+  have dis : Disjoint A B := disjoint_left.mpr (fun x ha hb => by
+    have := (memA x).mp ha; have := (memB x).mp hb; omega)
+  have no (x) (hx : x ∈ A) (y) (hy : y ∈ A ∪ B) : ¬ G.Adj x y := by
+    intro edge
+    have e := sep edge
+    rw [(memA x).mp hx] at e
+    rcases mem_union.mp hy with h | h
+    · rw [(memA y).mp h] at e; omega
+    · rw [(memB y).mp h] at e; omega
+  have part (v : V) : (9 - G.degree v) + G.degree v = 9 + (if G.degree v = 10 then 1 else 0) := by
+    have := deg_cap v
+    split <;> omega
+  have deficit : D = A.card + 6 := by
+    have e := sum_congr (s₁ := (univ : Finset V)) rfl (fun v _ => part v)
+    simp only [sum_add_distrib,ds,sum_const,card_univ,hn,Nat.nsmul_eq_mul,sum_boole,Nat.cast_id] at e
+    dsimp [D,A]
+    omega
+  have enough : 6 ≤ A.card := by
+    have lo := neighbor_nine G t
+    have hi := cap t
+    have miss : missing G t ≤ D := missing_le_total G t
+    rw [ten] at lo
+    omega
+  have cardAB : A.card + B.card ≤ 12 := by
+    have sub : A ∪ B ⊆ (G.neighborFinset t)ᶜ := fun x hx => mem_compl.mpr
+      (fun h => no t ((memA t).mpr ten) x hx ((G.mem_neighborFinset t x).mp h))
+    have e := card_le_card sub
+    rw [card_union_of_disjoint dis,card_compl,hn,SimpleGraph.card_neighborFinset_eq_degree,ten] at e
+    omega
+  have count (v : V) : 1 ≤ (if G.degree v = 10 then 1 else 0) +
+      (if G.degree v = 9 then 1 else 0) + (9 - G.degree v) := by
+    have := deg_cap v
+    split <;> split <;> omega
+  have total := sum_le_sum (s := (univ : Finset V)) (fun v _ => count v)
+  simp only [sum_add_distrib,sum_const,card_univ,hn,Nat.nsmul_eq_mul,sum_boole,Nat.cast_id] at total
+  change 22 * 1 ≤ A.card + B.card + D at total
+  have cross := two_class_cut G A B dis (fun x => (memA x).mp) (fun x => (memB x).mp) no
+  have eq := cut_identity G (A ∪ B)
+  rw [hm] at eq
+  have fails := bad (fun x => decide (x ∈ A ∪ B))
+  have num (a b : ℕ) (ha : 6 ≤ a) (hs : a+b ≤ 12) (hc : 22 ≤ 2*a+b+6) :
+      79 ≤ a*10 + b*(10-b) := by
+    by_cases high : 8 ≤ a
+    · omega
+    · have sa : a ≤ 7 := by omega
+      have sb : b ≤ 6 := by omega
+      interval_cases a <;> interval_cases b <;> omega
+  have large := num A.card B.card enough cardAB (by omega)
+  omega
+
+theorem fin22_from_96 (G : SimpleGraph (Fin 22)) (ht : G.CliqueFree 3)
+    (hm : 96 ≤ G.edgeFinset.card) : ∃ c : Fin 22 → Bool,
+      (∑ i, ∑ j, if G.Adj i j ∧ c i = c j then (1 : ℕ) else 0) ≤ 34 := by
+  by_cases hi : 97 ≤ G.edgeFinset.card
+  · exact fin22_from_97 G ht hi
+  exact exactly_96 G ht (Fintype.card_fin 22) (by omega)
+
+
 end DenseNeighborhoodCut
 
 #print axioms DenseNeighborhoodCut.neighborhood_identity
@@ -435,3 +776,6 @@ end DenseNeighborhoodCut
 #print axioms DenseNeighborhoodCut.exactly_97
 #print axioms DenseNeighborhoodCut.at_least_97
 #print axioms DenseNeighborhoodCut.fin22_from_97
+#print axioms DenseNeighborhoodCut.cut_identity
+#print axioms DenseNeighborhoodCut.exactly_96
+#print axioms DenseNeighborhoodCut.fin22_from_96
