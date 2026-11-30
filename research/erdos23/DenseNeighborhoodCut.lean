@@ -4863,6 +4863,29 @@ private theorem fiber_profile {W : Type*} [Fintype W] (p : W → Fin 5) (surj : 
   rw [pack] at eq
   exact ⟨_,_,eq⟩
 
+-- Relabel the ten vertices by the contiguous fibers of their cyclic profile.
+private theorem label_profile {W : Type*} [Fintype W] (H : SimpleGraph W)
+    (p : H →g SimpleGraph.cycleGraph 5) (t : Fin 16) (r : Fin 10)
+    (mass : ∀ j, Fintype.card {y : W // p y = j} = profileWidth t (orient r j)) :
+    ∃ f : Fin 10 ≃ W, H.comap f ≤ profileGraph t := by
+  classical
+  have sizes : ∀ (t : Fin 16) (r : Fin 10) (j : Fin 5),
+      Fintype.card {i : Fin 10 // layout t r i = j} = profileWidth t (orient r j) := by decide +kernel
+  let fibers (j : Fin 5) : {i // layout t r i = j} ≃ {y // p y = j} :=
+    Fintype.equivOfCardEq ((sizes t r j).trans (mass j).symm)
+  let f := (Equiv.sigmaFiberEquiv (layout t r)).symm.trans
+    ((Equiv.sigmaCongrRight fibers).trans (Equiv.sigmaFiberEquiv p))
+  have pos (i : Fin 10) : p (f i) = layout t r i := (fibers (layout t r i) ⟨i,rfl⟩).2
+  have sub : H.comap f ≤ profileGraph t := by
+    have rotate : ∀ (r : Fin 10) (i j : Fin 5), (SimpleGraph.cycleGraph 5).Adj i j →
+        (SimpleGraph.cycleGraph 5).Adj (orient r i) (orient r j) := by decide
+    have inverse : ∀ (t : Fin 16) (r : Fin 10) (i : Fin 10), orient r (layout t r i) = profileLabel t i := by decide +kernel
+    intro i j h
+    have edge := rotate r _ _ (p.map_rel (show H.Adj (f i) (f j) from h))
+    rw [pos,pos,inverse,inverse] at edge
+    exact edge
+  exact ⟨f,sub⟩
+
 private theorem classified_pentagon_eighteen (ht : G.CliqueFree 3) (hn : Fintype.card V = 22)
     (v : V) (dv : G.degree v = 11) :
     let R := (G.neighborFinset v)ᶜ.erase v
@@ -4895,23 +4918,9 @@ private theorem classified_pentagon_eighteen (ht : G.CliqueFree 3) (hn : Fintype
           (if j=a then 3 else if j=b then 1 else 2) := by decide +kernel
     obtain ⟨a,b,ab,eq⟩ := all t r uneven
     exact Or.inr (Or.inr (Or.inr ⟨a,b,ab,fun j => (mass j).trans (eq j)⟩))
-  have sizes : ∀ (t : Fin 16) (r : Fin 10) (j : Fin 5),
-      Fintype.card {i : Fin 10 // layout t r i = j} = profileWidth t (orient r j) := by decide +kernel
-  let fibers (j : Fin 5) : {i // layout t r i = j} ≃ {y // p y = j} :=
-    Fintype.equivOfCardEq ((sizes t r j).trans (mass j).symm)
-  let f := (Equiv.sigmaFiberEquiv (layout t r)).symm.trans
-    ((Equiv.sigmaCongrRight fibers).trans (Equiv.sigmaFiberEquiv p))
-  have pos (i : Fin 10) : p (f i) = layout t r i := (fibers (layout t r i) ⟨i,rfl⟩).2
+  obtain ⟨f,sub⟩ := label_profile H p t r mass
   let K := H.comap f
   have count : K.edgeFinset.card = 18 := (SimpleGraph.Iso.comap f H).card_edgeFinset_eq.trans he
-  have sub : K ≤ profileGraph t := by
-    have rotate : ∀ (r : Fin 10) (i j : Fin 5), (SimpleGraph.cycleGraph 5).Adj i j →
-        (SimpleGraph.cycleGraph 5).Adj (orient r i) (orient r j) := by decide
-    have inverse : ∀ (t : Fin 16) (r : Fin 10) (i : Fin 10), orient r (layout t r i) = profileLabel t i := by decide +kernel
-    intro i j h
-    have edge := rotate r _ _ (p.map_rel (show H.Adj (f i) (f j) from h))
-    rw [pos,pos,inverse,inverse] at edge
-    exact edge
   have small : t.val < 5 := by
     by_contra! ns
     have last : 11 ≤ t.val := by omega
@@ -5010,6 +5019,539 @@ theorem degree_eleven_pentagon_two_singletons (ht : G.CliqueFree 3) (hn : Fintyp
       by_cases ka : k = a <;> simp [ka,ne] at hk
     exact False.elim (ij ((one i si).trans (one j sj).symm))
 
+
+-- Each twenty-one-edge template has eighteen present edges in the residual.
+-- The edge indices, cut sides, and obstruction masks below are witnesses:
+-- their coverage, attachment bounds, and internal costs are checked in Lean.
+private def largeProfile (t : Fin 3) : Fin 16 := ⟨5 + t.val,by omega⟩
+
+private def largeEdge (t : Fin 3) (k : Fin 21) : Fin 10 × Fin 10 :=
+  let rows : Array (Array (Fin 10 × Fin 10)) := #[
+    #[
+    (0,1),(0,6),(0,7),(0,8),(0,9),(1,2),(2,3),(2,4),
+    (2,5),(3,6),(3,7),(3,8),(3,9),(4,6),(4,7),(4,8),
+    (4,9),(5,6),(5,7),(5,8),(5,9)],
+    #[
+    (0,1),(0,7),(0,8),(0,9),(1,2),(1,3),(2,4),(2,5),
+    (2,6),(3,4),(3,5),(3,6),(4,7),(4,8),(4,9),(5,7),
+    (5,8),(5,9),(6,7),(6,8),(6,9)],
+    #[
+    (0,1),(0,8),(0,9),(1,2),(1,3),(2,4),(2,5),(2,6),
+    (2,7),(3,4),(3,5),(3,6),(3,7),(4,8),(4,9),(5,8),
+    (5,9),(6,8),(6,9),(7,8),(7,9)]]
+  (rows[t.val]!)[k.val]!
+
+private structure GuardedCuts where
+  first : Finset (Fin 10)
+  second : Finset (Fin 10)
+  -- If an attachment costs more than two across the cuts, it contains both
+  -- endpoints of every edge in at least one of these masks.
+  guards : List ℕ
+  deriving Inhabited
+
+private def largeCuts (t : Fin 3) (s : Fin 7) : GuardedCuts :=
+  let rows : Array (Array GuardedCuts) := #[
+    #[
+    ⟨{0,3,4,5},{0,2,6},[
+      1,4,8,16,64,128,256,514,8194,8704,131074,131584,
+      139264,279552,559104,1118208,52224,87040,104448]⟩,
+    ⟨{0,2,3},{2,6,7,8,9},[
+      2,4,8,16,32,128,256,576,1088,1536,2112,2560,
+      3072,4160,4608,5120,6144,57344,90112,106496,114688,917504,1441792,1703936,
+      1835008]⟩,
+    ⟨{0,3,5},{6,7,8,9},[
+      1,32,6,10,12,18,20,24,514,1028,1536,2056,
+      2560,3072,4112,4608,5120,6144,131074,131584,262148,263168,393216,524296,
+      526336,655360,786432,1048592,1052672,1179648,1310720,1572864,448,57344,90112,106496,
+      114688]⟩,
+    ⟨{0,3,4,5},{6,7,8,9},[
+      32,6,10,12,18,20,24,514,1028,1536,2056,2560,
+      3072,4112,4608,5120,6144,8194,8704,16388,17408,24576,32776,34816,
+      40960,49152,65552,69632,73728,81920,98304,131074,131584,139264,262148,263168,
+      278528,393216,524296,526336,557056,655360,786432,1048592,1052672,1114112,1179648,1310720,
+      1572864]⟩,
+    ⟨{3,4},{2,6,7,8,9},[
+      192,576,1088,1536,2112,2560,3072,4160,4608,5120,6144,8320,
+      8704,16512,17408,24576,32896,34816,40960,49152,65664,69632,73728,81920,
+      98304,917504,1441792,1703936,1835008,15,23,27,29,39,43,45,
+      51,53,57,131086,131094,131098,131334,131338,131346,262172,262412,262420,
+      393504,524568,655648,786720,1179936,1311008,1573152]⟩,
+    ⟨{4,5},{2,6,7,8,9},[
+      384,8320,16512,24576,32896,40960,49152,65664,73728,81920,98304,131328,
+      139264,262400,278528,393216,524544,557056,655360,786432,1048832,1114112,1179648,1310720,
+      1572864,3584,5632,6656,7168,15,23,27,29,39,43,45,
+      51,53,57,526,534,538,582,586,594,1052,1100,1108,
+      1632,2136,2656,3168,4704,5216,6240]⟩,
+    ⟨{3,5},{2,6,7,8,9},[
+      320,576,1088,1536,2112,2560,3072,4160,4608,5120,6144,131328,
+      131584,262400,263168,393216,524544,526336,655360,786432,1048832,1052672,1179648,1310720,
+      1572864,57344,90112,106496,114688,15,23,27,29,39,43,45,
+      51,53,57,8206,8214,8218,8326,8330,8338,16412,16524,16532,
+      24736,32920,41120,49312,73888,82080,98464]⟩],
+    #[
+    ⟨{0,2,3},{0,1,4,5,6},[
+      2,4,8,64,128,256,512,1024,2048,17,33,48,
+      110592,184320,221184,798720,884736,1331200,1474560,1597440,1769472]⟩,
+    ⟨{0,4,5,6},{2,7,8,9},[
+      2,4,8,32,64,128,256,12288,20480,24576,36864,73728,
+      98304,147456,163840,196608,266240,294912,532480,589824,786432,1064960,1179648,1310720,
+      1572864]⟩,
+    ⟨{0,4,5,6},{3,7,8,9},[
+      2,4,8,16,512,1024,2048,12288,20480,24576,36864,73728,
+      98304,147456,163840,196608,266240,294912,532480,589824,786432,1064960,1179648,1310720,
+      1572864]⟩,
+    ⟨{4,5},{2,3,7,8,9},[
+      192,576,1152,1536,4160,4608,8256,8704,12288,16448,16896,20480,
+      24576,32896,33792,36864,65664,66560,73728,98304,131200,132096,147456,163840,
+      196608,1835008,15,23,27,29,39,43,45,51,53,57,
+      2352,262158,262406,262410,264198,264202,264450,524556,526348,526596,786704,788512,
+      1050888,1310992,1312800,1573136,1574944]⟩,
+    ⟨{4,6},{2,3,7,8,9},[
+      320,576,2304,2560,4160,4608,8256,8704,12288,16448,16896,20480,
+      24576,262400,264192,266240,524544,526336,532480,786432,1048832,1050624,1064960,1310720,
+      1572864,229376,15,23,27,29,39,43,45,51,53,57,
+      1200,32782,32902,32906,33798,33802,33922,65676,66572,66692,98448,99360,
+      132232,163984,164896,196752,197664]⟩,
+    ⟨{5,6},{2,3,7,8,9},[
+      384,1152,2304,3072,32896,33792,65664,66560,98304,131200,132096,163840,
+      196608,262400,264192,294912,524544,526336,589824,786432,1048832,1050624,1179648,1310720,
+      1572864,28672,15,23,27,29,39,43,45,51,53,57,
+      624,4110,4166,4170,4614,4618,4674,8268,8716,8772,12368,12832,
+      16968,20560,21024,24656,25120]⟩],
+    #[
+    ⟨{2,3},{1,4,5,6,7},[
+      24,40,72,96,136,160,192,264,288,320,384,528,
+      544,1040,1088,1536,2064,2176,2560,3072,4112,4352,4608,5120,
+      6144,40963,81925,122880,139267,163843,172034,278533,327685,344068,417792,491520,
+      532483,557059,565250,655363,663554,688130,1064965,1114117,1130500,1310725,1327108,1376260,
+      1597440,1671168,1966080]⟩,
+    ⟨{0,4,5,6,7},{8,9},[
+      6,8194,16388,24576,32770,40960,65540,81920,98304,131074,139264,163840,
+      262148,278528,327680,393216,524290,532480,557056,655360,1048580,1064960,1114112,1310720,
+      1572864,105,169,201,232,297,329,360,393,424,456,736,
+      864,928,1472,1553,1632,2577,2720,3089,3264,3600,4625,4896,
+      5137,5440,5648,6161,6528,6672,7184]⟩]]
+  let row := rows[t.val]!
+  row[s.val % row.size]!
+
+
+private def indexBits {n : ℕ} (indices : List (Fin n)) : ℕ :=
+  indices.foldr (fun i m => 2^i.val ||| m) 0
+
+private theorem indexBits_test {n : ℕ} (xs : List (Fin n)) (k : ℕ) :
+    (indexBits xs).testBit k = true ↔ ∃ i ∈ xs, i.val = k := by
+  induction xs with
+  | nil => simp [indexBits]
+  | cons i xs ih =>
+    change (2^i.val ||| indexBits xs).testBit k = true ↔ _
+    simp [Nat.testBit_two_pow,ih]
+
+private def edgeBits (S : Finset (Fin 21)) : ℕ :=
+  indexBits ((List.finRange 21).filter (fun i => decide (i ∈ S)))
+
+private theorem edgeBits_test (S : Finset (Fin 21)) (k : ℕ) :
+    (edgeBits S).testBit k = true ↔ ∃ i ∈ S, i.val = k := by simp [edgeBits,indexBits_test]
+
+private theorem guard_mono {I D : Finset (Fin 21)} (sub : I ⊆ D) {g : ℕ}
+    (included : (g &&& edgeBits I) = g) : (g &&& edgeBits D) = g := by
+  apply Nat.eq_of_testBit_eq
+  intro k
+  rw [Nat.testBit_and]
+  cases hg : g.testBit k
+  · rfl
+  · have h := congrArg (fun m : ℕ => m.testBit k) included
+    simp only [Nat.testBit_and,hg,Bool.true_and] at h
+    obtain ⟨i,hi,e⟩ := (edgeBits_test I k).mp h
+    simpa using (edgeBits_test D k).mpr ⟨i,sub hi,e⟩
+
+private def inducedIndices (t : Fin 3) (A : Finset (Fin 10)) : Finset (Fin 21) :=
+  univ.filter fun k => (largeEdge t k).1 ∈ A ∧ (largeEdge t k).2 ∈ A
+
+-- A certificate partitions all attachments by membership of individual vertices.
+-- Each leaf either bounds the cost on its upper set, or locates a forbidden
+-- group of edges in its lower set.
+private inductive GuardTree
+  | budget
+  | hit (mask : ℕ)
+  | branch (i : Fin 10) (inside outside : GuardTree)
+  deriving Inhabited
+
+private def checkTree (t : Fin 3) (w : GuardedCuts) (lo hi : Finset (Fin 10)) : GuardTree → Bool
+  | .budget => decide (attachmentCost hi w.first + attachmentCost hi w.second ≤ 2)
+  | .hit g => w.guards.contains g && (g &&& edgeBits (inducedIndices t lo) == g)
+  | .branch i yes no =>
+    checkTree t w (insert i lo) hi yes && checkTree t w lo (hi.erase i) no
+
+private theorem tree_sound (t : Fin 3) (w : GuardedCuts) (tree : GuardTree)
+    (A lo hi : Finset (Fin 10)) (low : lo ⊆ A) (high : A ⊆ hi)
+    (ok : checkTree t w lo hi tree = true) :
+    attachmentCost A w.first + attachmentCost A w.second ≤ 2 ∨
+    w.guards.any (fun g => (g &&& edgeBits (inducedIndices t A)) == g) = true := by
+  induction tree generalizing lo hi with
+  | budget =>
+    have bound := of_decide_eq_true ok
+    have mono (P : Finset (Fin 10)) : attachmentCost A P ≤ attachmentCost hi P := by
+      apply min_le_min
+      · exact card_le_card (inter_subset_inter_right high)
+      · exact Nat.add_le_add_left (card_le_card (inter_subset_inter_right high)) 1
+    exact Or.inl ((Nat.add_le_add (mono _) (mono _)).trans bound)
+  | hit g =>
+    change (_ && _) = true at ok
+    simp only [Bool.and_eq_true] at ok
+    obtain ⟨member,hit⟩ := ok
+    have sub : inducedIndices t lo ⊆ inducedIndices t A := by
+      intro k hk
+      obtain ⟨h₁,h₂⟩ := (mem_filter.mp hk).2
+      exact mem_filter.mpr ⟨mem_univ _,low h₁,low h₂⟩
+    exact Or.inr (List.any_eq_true.mpr ⟨g,List.contains_iff_mem.mp member,
+      beq_iff_eq.mpr (guard_mono sub (beq_iff_eq.mp hit))⟩)
+  | branch i yes no iy ineg =>
+    change (_ && _) = true at ok
+    simp only [Bool.and_eq_true] at ok
+    obtain ⟨y,n⟩ := ok
+    by_cases h : i ∈ A
+    · exact iy _ _ (insert_subset h low) high y
+    · exact ineg _ _ low (fun x hx => mem_erase.mpr ⟨fun (eq : x = i) => h (eq ▸ hx),high hx⟩) n
+
+-- A tree is stored in preorder. Zero is a budget leaf, a positive entry
+-- is an edge mask, and -(i+1) branches on vertex i. The checker below
+-- validates the decoded tree independently of its representation.
+private def unpackTree (code : List ℤ) : GuardTree :=
+  let step (op : ℤ) (stack : List GuardTree) :=
+    match op with
+    | .ofNat 0 => .budget :: stack
+    | .ofNat (n+1) => .hit (n+1) :: stack
+    | .negSucc i =>
+      match stack with
+      | yes :: no :: rest => .branch (Fin.ofNat 10 i) yes no :: rest
+      | _ => []
+  (code.foldr step []).headD .budget
+
+private def cutTree (t : Fin 3) (s : Fin 7) : GuardTree :=
+  let rows : Array (Array (List ℤ)) := #[
+    #[
+    [
+      -1,-2,1,-8,4,-9,8,-10,16,-3,-4,64,-5,128,-6,256,0,-7,-4,514,-5,8194,-6,131074,0,0,-3,-4,
+      64,-5,128,-6,256,0,-4,-5,-7,8704,-6,-8,279552,-9,559104,-10,1118208,0,0,-6,-7,131584,0,
+      0,-5,-6,-7,139264,0,0,0],
+    [
+      -1,-7,2,-8,4,-9,8,-10,16,-3,-2,32,-5,128,-6,256,0,0,-3,-2,32,-5,128,-6,256,-4,-7,576,-8,
+      1088,-9,2112,-10,4160,0,0,-4,-7,-8,1536,-9,2560,-10,4608,0,-8,-9,3072,-10,5120,0,-9,-10,
+      6144,0,0,-7,-8,-5,-9,57344,-10,90112,0,-6,-9,917504,-10,1441792,0,0,-9,-10,-5,106496,-6,
+      1703936,0,0,0,-8,-9,-10,-5,114688,-6,1835008,0,0,0,0],
+    [
+      -1,-2,1,-4,-7,514,-8,1028,-9,2056,-10,4112,-3,-5,-6,448,0,0,0,-6,-7,131074,-8,262148,-9,
+      524296,-10,1048592,0,-7,-8,6,-9,10,-10,18,0,-8,-9,12,-10,20,0,-9,-10,24,0,0,-4,-6,-7,
+      131584,-8,263168,-9,526336,-10,1052672,0,-7,-8,1536,-9,2560,-10,4608,0,-8,-9,3072,-10,
+      5120,0,-9,-10,6144,0,0,-6,-7,-8,393216,-9,655360,-10,1179648,0,-8,-9,786432,-10,1310720,
+      0,-9,-10,1572864,0,0,-5,-7,-8,-9,57344,-10,90112,0,-9,-10,106496,0,0,-8,-9,-10,114688,0,
+      0,0,-2,-3,32,0,0],
+    [
+      -1,-7,-4,514,-5,8194,-6,131074,-8,6,-9,10,-10,18,0,-8,-4,1028,-5,16388,-6,262148,-9,12,
+      -10,20,0,-9,-4,2056,-5,32776,-6,524296,-10,24,0,-10,-4,4112,-5,65552,-6,1048592,0,-2,-3,
+      32,0,0,-4,-7,-5,8704,-6,131584,-8,1536,-9,2560,-10,4608,0,-8,-5,17408,-6,263168,-9,3072,
+      -10,5120,0,-9,-5,34816,-6,526336,-10,6144,0,-10,-5,69632,-6,1052672,0,-2,-3,32,0,0,-5,
+      -6,-7,139264,-8,278528,-9,557056,-10,1114112,0,-7,-8,24576,-9,40960,-10,73728,0,-8,-9,
+      49152,-10,81920,0,-9,-10,98304,0,0,-6,-7,-8,393216,-9,655360,-10,1179648,0,-8,-9,786432,
+      -10,1310720,0,-9,-10,1572864,0,0,-2,-3,32,0,0],
+    [
+      -4,-3,-5,192,-7,576,-8,1088,-9,2112,-10,4160,0,-5,-7,8704,-8,17408,-9,34816,-10,69632,0,
+      -7,-8,1536,-9,2560,-10,4608,0,-8,-9,3072,-10,5120,0,-9,-10,6144,0,0,-5,-3,-7,8320,-8,
+      16512,-9,32896,-10,65664,0,-7,-8,24576,-9,40960,-10,73728,0,-8,-9,49152,-10,81920,0,-9,
+      -10,98304,0,0,-6,-3,-1,-7,-8,131334,-9,131338,-10,131346,0,-8,-9,262412,-10,262420,0,-9,
+      -10,524568,0,0,-2,-7,-8,393504,-9,655648,-10,1179936,0,-8,-9,786720,-10,1311008,0,-9,
+      -10,1573152,0,0,0,-7,-8,-9,917504,-10,1441792,0,-9,-10,1703936,0,0,-8,-9,-10,1835008,0,
+      0,0,-1,-2,-3,-7,-8,39,-9,43,-10,51,0,-8,-9,45,-10,53,0,-9,-10,57,0,0,-7,-8,-9,15,-10,23,
+      0,-9,-10,27,0,0,-8,-9,-10,29,0,0,0,0,0],
+    [
+      -5,-3,-6,384,-7,8320,-8,16512,-9,32896,-10,65664,0,-6,-7,139264,-8,278528,-9,557056,-10,
+      1114112,0,-7,-8,24576,-9,40960,-10,73728,0,-8,-9,49152,-10,81920,0,-9,-10,98304,0,0,-6,
+      -3,-7,131328,-8,262400,-9,524544,-10,1048832,0,-7,-8,393216,-9,655360,-10,1179648,0,-8,
+      -9,786432,-10,1310720,0,-9,-10,1572864,0,0,-4,-3,-1,-7,-8,582,-9,586,-10,594,0,-8,-9,
+      1100,-10,1108,0,-9,-10,2136,0,0,-2,-7,-8,1632,-9,2656,-10,4704,0,-8,-9,3168,-10,5216,0,
+      -9,-10,6240,0,0,0,-7,-8,-9,3584,-10,5632,0,-9,-10,6656,0,0,-8,-9,-10,7168,0,0,0,-1,-2,
+      -3,-7,-8,39,-9,43,-10,51,0,-8,-9,45,-10,53,0,-9,-10,57,0,0,-7,-8,-9,15,-10,23,0,-9,-10,
+      27,0,0,-8,-9,-10,29,0,0,0,0,0],
+    [
+      -4,-3,-6,320,-7,576,-8,1088,-9,2112,-10,4160,0,-6,-7,131584,-8,263168,-9,526336,-10,
+      1052672,0,-7,-8,1536,-9,2560,-10,4608,0,-8,-9,3072,-10,5120,0,-9,-10,6144,0,0,-6,-3,-7,
+      131328,-8,262400,-9,524544,-10,1048832,0,-7,-8,393216,-9,655360,-10,1179648,0,-8,-9,
+      786432,-10,1310720,0,-9,-10,1572864,0,0,-5,-3,-1,-7,-8,8326,-9,8330,-10,8338,0,-8,-9,
+      16524,-10,16532,0,-9,-10,32920,0,0,-2,-7,-8,24736,-9,41120,-10,73888,0,-8,-9,49312,-10,
+      82080,0,-9,-10,98464,0,0,0,-7,-8,-9,57344,-10,90112,0,-9,-10,106496,0,0,-8,-9,-10,
+      114688,0,0,0,-1,-2,-3,-7,-8,39,-9,43,-10,51,0,-8,-9,45,-10,53,0,-9,-10,57,0,0,-7,-8,-9,
+      15,-10,23,0,-9,-10,27,0,0,-8,-9,-10,29,0,0,0,0,0]],
+    #[
+    [
+      -1,-8,2,-9,4,-10,8,-3,-2,17,-5,64,-6,128,-7,256,0,-4,-2,33,-5,512,-6,1024,-7,2048,0,0,
+      -3,-5,64,-6,128,-7,256,-2,-4,48,0,0,-4,-5,512,-6,1024,-7,2048,0,-5,-8,-6,-9,110592,-10,
+      184320,0,-7,-9,798720,-10,1331200,0,0,-9,-10,-6,221184,-7,1597440,0,0,0,-6,-7,-8,-9,
+      884736,-10,1474560,0,-9,-10,1769472,0,0,0,0],
+    [
+      -1,-8,2,-9,4,-10,8,-3,-5,64,-6,128,-7,256,0,-2,-4,32,0,0,-5,-3,64,-8,-6,36864,-7,266240,
+      -9,12288,-10,20480,0,-9,-6,73728,-7,532480,-10,24576,0,-10,-6,147456,-7,1064960,0,-2,-4,
+      32,0,0,-6,-3,128,-7,-8,294912,-9,589824,-10,1179648,0,-8,-9,98304,-10,163840,0,-9,-10,
+      196608,0,0,-7,-3,256,-8,-9,786432,-10,1310720,0,-9,-10,1572864,0,0,-2,-4,32,0,0],
+    [
+      -1,-8,2,-9,4,-10,8,-4,-5,512,-6,1024,-7,2048,0,-2,-3,16,0,0,-5,-4,512,-8,-6,36864,-7,
+      266240,-9,12288,-10,20480,0,-9,-6,73728,-7,532480,-10,24576,0,-10,-6,147456,-7,1064960,
+      0,-2,-3,16,0,0,-6,-4,1024,-7,-8,294912,-9,589824,-10,1179648,0,-8,-9,98304,-10,163840,0,
+      -9,-10,196608,0,0,-7,-4,2048,-8,-9,786432,-10,1310720,0,-9,-10,1572864,0,0,-2,-3,16,0,0],
+    [
+      -5,-3,-4,576,-6,192,-8,4160,-9,8256,-10,16448,0,-4,-6,1536,-8,4608,-9,8704,-10,16896,0,
+      -6,-8,36864,-9,73728,-10,147456,0,-8,-9,12288,-10,20480,0,-9,-10,24576,0,0,-6,-3,-4,
+      1152,-8,32896,-9,65664,-10,131200,0,-4,-8,33792,-9,66560,-10,132096,0,-8,-9,98304,-10,
+      163840,0,-9,-10,196608,0,0,-7,-3,-1,-4,-8,264450,-9,526596,-10,1050888,0,-8,-9,262406,
+      -10,262410,0,-9,-10,524556,0,0,-2,-4,2352,-8,-9,786704,-10,1310992,0,-9,-10,1573136,0,0,
+      0,-4,-8,-1,-9,264198,-10,264202,0,-2,-9,788512,-10,1312800,0,0,-9,-10,-1,526348,-2,
+      1574944,0,0,0,-8,-9,-10,1835008,0,0,0,-1,-2,-3,-4,-8,51,-9,53,-10,57,0,-8,-9,23,-10,27,
+      0,-9,-10,29,0,0,-4,-8,-9,39,-10,43,0,-9,-10,45,0,0,-8,-9,-10,15,0,0,0,0,0],
+    [
+      -5,-3,-4,576,-7,320,-8,4160,-9,8256,-10,16448,0,-4,-7,2560,-8,4608,-9,8704,-10,16896,0,
+      -7,-8,266240,-9,532480,-10,1064960,0,-8,-9,12288,-10,20480,0,-9,-10,24576,0,0,-7,-3,-4,
+      2304,-8,262400,-9,524544,-10,1048832,0,-4,-8,264192,-9,526336,-10,1050624,0,-8,-9,
+      786432,-10,1310720,0,-9,-10,1572864,0,0,-6,-3,-1,-4,-8,33922,-9,66692,-10,132232,0,-8,
+      -9,32902,-10,32906,0,-9,-10,65676,0,0,-2,-4,1200,-8,-9,98448,-10,163984,0,-9,-10,196752,
+      0,0,0,-4,-8,-1,-9,33798,-10,33802,0,-2,-9,99360,-10,164896,0,0,-9,-10,-1,66572,-2,
+      197664,0,0,0,-8,-9,-10,229376,0,0,0,-1,-2,-3,-4,-8,51,-9,53,-10,57,0,-8,-9,23,-10,27,0,
+      -9,-10,29,0,0,-4,-8,-9,39,-10,43,0,-9,-10,45,0,0,-8,-9,-10,15,0,0,0,0,0],
+    [
+      -6,-3,-4,1152,-7,384,-8,32896,-9,65664,-10,131200,0,-4,-7,3072,-8,33792,-9,66560,-10,
+      132096,0,-7,-8,294912,-9,589824,-10,1179648,0,-8,-9,98304,-10,163840,0,-9,-10,196608,0,
+      0,-7,-3,-4,2304,-8,262400,-9,524544,-10,1048832,0,-4,-8,264192,-9,526336,-10,1050624,0,
+      -8,-9,786432,-10,1310720,0,-9,-10,1572864,0,0,-5,-3,-1,-4,-8,4674,-9,8772,-10,16968,0,
+      -8,-9,4166,-10,4170,0,-9,-10,8268,0,0,-2,-4,624,-8,-9,12368,-10,20560,0,-9,-10,24656,0,
+      0,0,-4,-8,-1,-9,4614,-10,4618,0,-2,-9,12832,-10,21024,0,0,-9,-10,-1,8716,-2,25120,0,0,0,
+      -8,-9,-10,28672,0,0,0,-1,-2,-3,-4,-8,51,-9,53,-10,57,0,-8,-9,23,-10,27,0,-9,-10,29,0,0,
+      -4,-8,-9,39,-10,43,0,-9,-10,45,0,0,-8,-9,-10,15,0,0,0,0,0]],
+    #[
+    [
+      -3,-2,-4,24,-5,40,-6,72,-7,136,-8,264,0,-4,-5,544,-6,1088,-7,2176,-8,4352,0,-5,-6,96,-7,
+      160,-8,288,0,-6,-7,192,-8,320,0,-7,-8,384,0,0,-4,-2,-5,528,-6,1040,-7,2064,-8,4112,0,-5,
+      -6,1536,-7,2560,-8,4608,0,-6,-7,3072,-8,5120,0,-7,-8,6144,0,0,-1,-2,-5,-9,-6,40963,-7,
+      139267,-8,532483,0,-10,-6,81925,-7,278533,-8,1064965,0,0,-6,-7,-9,163843,-10,327685,0,
+      -8,-9,557059,-10,1114117,0,0,-7,-8,-9,655363,-10,1310725,0,0,0,-5,-6,-7,-9,172034,-10,
+      344068,0,-8,-9,565250,-10,1130500,0,0,-7,-8,-9,663554,-10,1327108,0,0,0,-6,-7,-8,-9,
+      688130,-10,1376260,0,0,0,0,-9,-10,-5,-6,122880,-7,417792,-8,1597440,0,-6,-7,491520,-8,
+      1671168,0,-7,-8,1966080,0,0,0,0],
+    [
+      -9,-1,-5,8194,-6,32770,-7,131074,-8,524290,-10,6,0,-5,-6,40960,-7,139264,-8,532480,-10,
+      24576,0,-6,-7,163840,-8,557056,-10,98304,0,-7,-8,655360,-10,393216,0,-8,-10,1572864,0,0,
+      -10,-1,-5,16388,-6,65540,-7,262148,-8,1048580,0,-5,-6,81920,-7,278528,-8,1064960,0,-6,
+      -7,327680,-8,1114112,0,-7,-8,1310720,0,0,-2,-1,-3,-5,-6,105,-7,169,-8,297,0,-6,-7,201,
+      -8,329,0,-7,-8,393,0,0,-4,-5,-6,1553,-7,2577,-8,4625,0,-6,-7,3089,-8,5137,0,-7,-8,6161,
+      0,0,0,-5,-6,-3,-7,232,-8,360,0,-4,-7,3600,-8,5648,0,0,-7,-8,-3,424,-4,6672,0,0,0,-6,-7,
+      -8,-3,456,-4,7184,0,0,0,0,-3,-4,-5,-6,1632,-7,2720,-8,4896,0,-6,-7,3264,-8,5440,0,-7,-8,
+      6528,0,0,0,0]]]
+  let row := rows[t.val]!
+  unpackTree row[s.val % row.size]!
+
+
+set_option maxRecDepth 16000 in
+private theorem guarded_attachment (t : Fin 3) (s : Fin 7) :
+    let w := largeCuts t s
+    ∀ A : Finset (Fin 10), attachmentCost A w.first + attachmentCost A w.second ≤ 2 ∨
+      w.guards.any (fun g => (g &&& edgeBits (inducedIndices t A)) == g) = true := by
+  intro w A
+  apply tree_sound t w (cutTree t s) A ∅ univ (empty_subset _) (subset_univ _)
+  fin_cases t <;> fin_cases s <;> decide +kernel
+
+private def fullAdj (t : Fin 3) (i j : Fin 10) : Bool :=
+  decide ((SimpleGraph.cycleGraph 5).Adj (profileLabel (largeProfile t) i) (profileLabel (largeProfile t) j))
+
+private theorem guarded_internal (t : Fin 3) (s : Fin 7) :
+    let w := largeCuts t s
+    modelLoss (fullAdj t) w.first + modelLoss (fullAdj t) w.second ≤ 26 := by
+  fin_cases t <;> fin_cases s <;> decide +kernel
+
+private def survives (w : GuardedCuts) (bits : ℕ) : Bool :=
+  w.guards.all (fun g => (g &&& bits) != g)
+
+set_option maxHeartbeats 3000000 in
+set_option maxRecDepth 16000 in
+private theorem all_triples (t : Fin 3) (a b c : Fin 21) (ab : a < b) (bc : b < c) :
+    ∃ s : Fin 7, survives (largeCuts t s) (indexBits [a,b,c]) = true := by
+  revert ab bc
+  fin_cases t <;> fin_cases a <;> decide +revert +kernel
+
+
+private theorem surviving_pair (t : Fin 3) (D : Finset (Fin 21)) (sz : D.card = 3) :
+    ∃ s : Fin 7, survives (largeCuts t s) (edgeBits D) = true := by
+  obtain ⟨i,j,k,ij,ik,jk,rfl⟩ := card_eq_three.mp sz
+  have sorted : ∃ a b c : Fin 21, a < b ∧ b < c ∧ ({i,j,k} : Finset (Fin 21)) = {a,b,c} := by
+    rcases lt_or_gt_of_ne ij with h₁ | h₁ <;> rcases lt_or_gt_of_ne ik with h₂ | h₂ <;>
+      rcases lt_or_gt_of_ne jk with h₃ | h₃
+    all_goals first
+      | omega
+      | exact ⟨i,j,k,by omega,by omega,rfl⟩
+      | exact ⟨i,k,j,by omega,by omega,by ext x; simp only [mem_insert,mem_singleton]; tauto⟩
+      | exact ⟨j,i,k,by omega,by omega,by ext x; simp only [mem_insert,mem_singleton]; tauto⟩
+      | exact ⟨j,k,i,by omega,by omega,by ext x; simp only [mem_insert,mem_singleton]; tauto⟩
+      | exact ⟨k,i,j,by omega,by omega,by ext x; simp only [mem_insert,mem_singleton]; tauto⟩
+      | exact ⟨k,j,i,by omega,by omega,by ext x; simp only [mem_insert,mem_singleton]; tauto⟩
+  obtain ⟨a,b,c,ab,bc,ord⟩ := sorted
+  have bits : edgeBits {a,b,c} = indexBits [a,b,c] := by
+    apply Nat.eq_of_testBit_eq
+    intro n
+    rw [Bool.eq_iff_iff,edgeBits_test,indexBits_test]
+    simp
+  rw [ord,bits]
+  exact all_triples t a b c ab bc
+
+private def largePair (t : Fin 3) : Fin 21 ↪ Sym2 (Fin 10) where
+  toFun k := s((largeEdge t k).1,(largeEdge t k).2)
+  inj' := by fin_cases t <;> decide +kernel
+
+private theorem large_labeled (ht : G.CliqueFree 3) (v : V) (dv : G.degree v = 11)
+    (e : Fin 10 ↪ V) (range_eq : univ.map e = (G.neighborFinset v)ᶜ.erase v)
+    (he : (G.comap e).edgeFinset.card = 18) (t : Fin 3)
+    (sub : G.comap e ≤ profileGraph (largeProfile t)) :
+    ∃ c, loss G c ≤ 34 := by
+  classical
+  let K := G.comap e
+  let L := univ.map (largePair t)
+  have allEdges : ∀ u : Fin 3, univ.map (largePair u) = profileEdges (largeProfile u) := by decide +kernel
+  have contained : K.edgeFinset ⊆ L := by
+    change K.edgeFinset ⊆ univ.map (largePair t)
+    rw [allEdges,← profile_edges_eq]
+    exact SimpleGraph.edgeFinset_mono sub
+  let D := univ.filter (fun k => largePair t k ∉ K.edgeFinset)
+  have diff : D.map (largePair t) = L \ K.edgeFinset := by
+    ext z
+    constructor
+    · intro hz
+      obtain ⟨k,hk,rfl⟩ := mem_map.mp hz
+      exact mem_sdiff.mpr ⟨mem_map.mpr ⟨k,mem_univ _,rfl⟩,(mem_filter.mp hk).2⟩
+    · intro hz
+      obtain ⟨k,_,rfl⟩ := mem_map.mp (mem_sdiff.mp hz).1
+      exact mem_map.mpr ⟨k,mem_filter.mpr ⟨mem_univ _,(mem_sdiff.mp hz).2⟩,rfl⟩
+  have count := congrArg Finset.card diff
+  rw [card_map,card_sdiff_of_subset contained,show L.card = 21 by simp [L],he] at count
+  obtain ⟨s,fit⟩ := surviving_pair t D count
+  let w := largeCuts t s
+  let adj (i j : Fin 10) := decide (K.Adj i j)
+  have model (i j : Fin 10) : adj i j = true ↔ G.Adj (e i) (e j) := decide_eq_true_iff
+  have cap (A : Finset (Fin 10)) (ind : ∀ i ∈ A, ∀ j ∈ A, adj i j = false) :
+      attachmentCost A w.first + attachmentCost A w.second ≤ 2 := by
+    rcases guarded_attachment t s A with good | hit
+    · exact good
+    have inside : inducedIndices t A ⊆ D := by
+      intro k hk
+      obtain ⟨hi,hj⟩ := (mem_filter.mp hk).2
+      refine mem_filter.mpr ⟨mem_univ _,fun member => ?_⟩
+      have yes : adj (largeEdge t k).1 (largeEdge t k).2 = true :=
+        (model _ _).mpr (SimpleGraph.mem_edgeFinset.mp member)
+      exact Bool.noConfusion (yes.symm.trans (ind _ hi _ hj))
+    obtain ⟨g,hg,inc⟩ := List.any_eq_true.mp hit
+    have forced := guard_mono inside (beq_iff_eq.mp inc)
+    have ok := List.all_eq_true.mp fit g hg
+    simp [forced] at ok
+  have unit (i j : Fin 10) : (adj i j).toNat ≤ (fullAdj t i j).toNat := by
+    by_cases h : K.Adj i j
+    · have yes : fullAdj t i j = true := decide_eq_true (sub h)
+      simp [adj,h,yes]
+    · simp [adj,h]
+  have internal (P : Finset (Fin 10)) : modelLoss adj P ≤ modelLoss (fullAdj t) P := by
+    have square (S : Finset (Fin 10)) := sum_le_sum (s := S) (fun i _ =>
+      sum_le_sum (s := S) (fun j _ => unit i j))
+    exact Nat.add_le_add (square P) (square Pᶜ)
+  apply two_cut_certificate G ht v e range_eq adj model w.first w.second 2 17 cap
+  have total := (Nat.add_le_add (internal w.first) (internal w.second)).trans (guarded_internal t s)
+  rw [dv]
+  omega
+
+/-- Whenever the ten vertices outside the closed neighborhood of a
+degree-eleven vertex map to the pentagon, the original graph admits a cut
+losing at most seventeen edges. -/
+theorem degree_eleven_pentagon_hom (ht : G.CliqueFree 3) (hn : Fintype.card V = 22)
+    (v : V) (dv : G.degree v = 11) :
+    let R := (G.neighborFinset v)ᶜ.erase v
+    let H := G.comap (Subtype.val : R → V)
+    Nonempty (H →g SimpleGraph.cycleGraph 5) → ∃ c, loss G c ≤ 34 := by
+  classical
+  intro R H ⟨p⟩
+  rcases degree_eleven_pentagon_capacity G ht hn v dv p with good | capacity
+  · exact good
+  by_cases he : H.edgeFinset.card = 18
+  swap
+  · exact degree_eleven_except_eighteen G ht hn v dv he
+  by_cases surj : Function.Surjective p
+  swap
+  · unfold Function.Surjective at surj
+    push Not at surj
+    obtain ⟨z,avoids⟩ := surj
+    have color : ∀ z : Fin 5, ∃ c : Fin 5 → Fin 2,
+        ∀ i j, i ≠ z → j ≠ z → (SimpleGraph.cycleGraph 5).Adj i j → c i ≠ c j := by decide +kernel
+    obtain ⟨c,hc⟩ := color z
+    exact degree_eleven_bipartite_residual G ht hn v dv
+      ⟨SimpleGraph.Coloring.mk (fun y => c (p y)) (fun {x y} h => hc _ _ (avoids x) (avoids y) (p.map_rel h))⟩
+  have ten : Fintype.card R = 10 := by
+    rw [Fintype.card_coe]
+    change ((G.neighborFinset v)ᶜ.erase v).card = 10
+    rw [card_erase_of_mem (by simp),card_compl,hn,G.card_neighborFinset_eq_degree,dv]
+  obtain ⟨t,r,mass⟩ := fiber_profile p surj ten
+  change (∑ j : Fin 5, Fintype.card {y : R // p y = j} * Fintype.card {y : R // p y = j+1}) = 21 at capacity
+  simp_rw [mass] at capacity
+  have classify : ∀ (z : Fin 16) (r : Fin 10),
+      (∑ j : Fin 5, profileWidth z (orient r j) * profileWidth z (orient r (j+1))) = 21 →
+      5 ≤ z.val ∧ z.val < 8 := by decide +kernel
+  obtain ⟨lower,upper⟩ := classify t r capacity
+  let typ : Fin 3 := ⟨t.val-5,by omega⟩
+  have tag : largeProfile typ = t := Fin.ext (by dsimp [largeProfile,typ]; omega)
+  obtain ⟨f,sub⟩ := label_profile H p t r mass
+  let e := f.toEmbedding.trans (Function.Embedding.subtype (· ∈ R))
+  have cover : univ.map e = R := by
+    ext y
+    constructor
+    · intro hy
+      obtain ⟨i,_,rfl⟩ := mem_map.mp hy
+      exact (f i).property
+    · intro hy
+      obtain ⟨i,hi⟩ := f.surjective ⟨y,hy⟩
+      exact mem_map.mpr ⟨i,mem_univ _,congrArg Subtype.val hi⟩
+  apply large_labeled G ht v dv e cover ((SimpleGraph.Iso.comap f H).card_edgeFinset_eq.trans he) typ
+  rw [tag]
+  exact sub
+
+/-- Number of edges between vertices outside the image of an induced pentagon. -/
+noncomputable def pentagonExteriorEdges (f : SimpleGraph.Embedding (SimpleGraph.cycleGraph 5) G) : ℕ :=
+  let O := ((univ : Finset (Fin 5)).map f.toEmbedding)ᶜ
+  (G.comap (Subtype.val : O → V)).edgeFinset.card
+
+/-- Any outstanding degree-eleven obstruction has a non-pentagon-colorable
+eighteen-edge residual. Outside each induced pentagon it spans four to six edges. -/
+theorem degree_eleven_exterior_obstruction (ht : G.CliqueFree 3) (hn : Fintype.card V = 22)
+    (v : V) (dv : G.degree v = 11) :
+    let R := (G.neighborFinset v)ᶜ.erase v
+    let H := G.comap (Subtype.val : R → V)
+    (∃ c, loss G c ≤ 34) ∨ (H.edgeFinset.card = 18 ∧
+      Nonempty (SimpleGraph.Embedding (SimpleGraph.cycleGraph 5) H) ∧
+      ¬ Nonempty (H →g SimpleGraph.cycleGraph 5) ∧
+      ∀ f : SimpleGraph.Embedding (SimpleGraph.cycleGraph 5) H,
+        let k := pentagonExteriorEdges H f
+        4 ≤ k ∧ k ≤ 6) := by
+  classical
+  intro R H
+  by_cases cut : ∃ c, loss G c ≤ 34
+  · exact Or.inl cut
+  obtain ⟨he,cycle⟩ := (degree_eleven_pentagon_residual G ht hn v dv).resolve_left cut
+  have nh : ¬ Nonempty (H →g SimpleGraph.cycleGraph 5) :=
+    fun hom => cut (degree_eleven_pentagon_hom G ht hn v dv hom)
+  refine Or.inr ⟨he,cycle,nh,?_⟩
+  intro f k
+  have ten : Fintype.card R = 10 := by
+    rw [Fintype.card_coe]
+    change ((G.neighborFinset v)ᶜ.erase v).card = 10
+    rw [card_erase_of_mem (by simp),card_compl,hn,G.card_neighborFinset_eq_degree,dv]
+  obtain ⟨_,h₃,h₆,_⟩ := pentagon_profile H (induced_tri G ht R) ten he f
+  change 3 ≤ k at h₃
+  change k ≤ 6 at h₆
+  have ne : k ≠ 3 := by
+    intro three
+    obtain ⟨p,_⟩ := pentagon_three_retraction H (induced_tri G ht R) ten he f three
+    exact nh ⟨p⟩
+  exact ⟨by omega,h₆⟩
+
 end DenseNeighborhoodCut
 
 #print axioms DenseNeighborhoodCut.neighborhood_identity
@@ -5086,3 +5628,6 @@ end DenseNeighborhoodCut
 
 #print axioms DenseNeighborhoodCut.degree_eleven_pentagon_capacity
 #print axioms DenseNeighborhoodCut.degree_eleven_pentagon_two_singletons
+
+#print axioms DenseNeighborhoodCut.degree_eleven_pentagon_hom
+#print axioms DenseNeighborhoodCut.degree_eleven_exterior_obstruction
