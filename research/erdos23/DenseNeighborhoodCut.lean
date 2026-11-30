@@ -3479,6 +3479,344 @@ theorem degree_eleven_few_independent_fours (ht : G.CliqueFree 3) (hn : Fintype.
   change 5 ≤ (E.image S).card at many
   exact False.elim (by have h := (card_le_card sub).trans few; omega)
 
+/-- A set with at most one point per available coordinate on average either
+has two coordinates carrying at most one point together, or occupies every
+coordinate exactly once and has no points elsewhere. -/
+private theorem sparse_coordinates {α β : Type*} [DecidableEq β] (F : Finset α) (D : Finset β)
+    (f : α → β) (three : 3 ≤ D.card) (lim : F.card ≤ D.card) :
+    (∃ S ⊆ D, S.card=2 ∧ (F.filter (fun e => f e ∈ S)).card ≤ 1) ∨
+    (D.card ≤ F.card ∧ (∀ e ∈ F, f e ∈ D) ∧ ∀ j, (F.filter (fun e => f e=j)).card ≤ 1) := by
+  classical
+  let n (j : β) := (F.filter (fun e => f e=j)).card
+  have total := sum_card_fiberwise_eq_card_filter F D f
+  change ∑ j ∈ D, n j = _ at total
+  have cap := card_le_card (filter_subset (fun e => f e ∈ D) F)
+  by_cases empty : ∃ j ∈ D, n j=0
+  · obtain ⟨j,hj,z⟩ := empty
+    let T := D.erase j
+    have rest := sum_erase_add D n hj
+    change ∑ k ∈ T, n k + n j = _ at rest
+    have ts : T.card = D.card-1 := card_erase_of_mem hj
+    have light : ∃ k ∈ T, n k ≤ 1 := by
+      by_contra! big
+      have h := sum_le_sum (s := T) (fun k hk => (show 2 ≤ n k from big k hk))
+      simp only [sum_const,Nat.nsmul_eq_mul] at h
+      omega
+    obtain ⟨k,hk,h1⟩ := light
+    have ne := (mem_erase.mp hk).1
+    left
+    refine ⟨{k,j},insert_subset (mem_erase.mp hk).2 (singleton_subset_iff.mpr hj),by simp [ne],?_⟩
+    rw [← sum_card_fiberwise_eq_card_filter]
+    change ∑ q ∈ ({k,j} : Finset β), n q ≤ 1
+    simpa [ne,z] using h1
+  push Not at empty
+  have pos (j) (hj : j ∈ D) : 1 ≤ n j := Nat.pos_of_ne_zero (empty j hj)
+  have sum := sum_le_sum (s := D) pos
+  simp only [sum_const,Nat.nsmul_eq_mul,mul_one] at sum
+  have eq : F.filter (fun e => f e ∈ D) = F := eq_of_subset_of_card_le (filter_subset _ _) (by omega)
+  have inside (e) (he : e ∈ F) : f e ∈ D := by
+    have member : e ∈ F.filter (fun t => f t ∈ D) := by rw [eq]; exact he
+    exact (mem_filter.mp member).2
+  refine Or.inr ⟨by omega,inside,fun j => ?_⟩
+  by_cases hj : j ∈ D
+  · have one := sum_le_sum (s := D.erase j) (fun k hk => pos k (mem_erase.mp hk).2)
+    simp only [sum_const,Nat.nsmul_eq_mul,mul_one,card_erase_of_mem hj] at one
+    have rest := sum_erase_add D n hj
+    change n j ≤ 1
+    omega
+  · have z : F.filter (fun e => f e=j) = ∅ := by
+      apply eq_empty_iff_forall_notMem.mpr; intro e h
+      obtain ⟨he,fe⟩ := mem_filter.mp h
+      exact hj (fe ▸ inside e he)
+    simp [z]
+
+private def MatchingHoles (P S : Finset V) : Prop :=
+  (∀ p ∈ P, ∀ j ∈ S, ∀ k ∈ S, ¬ G.Adj p j → ¬ G.Adj p k → j=k) ∧
+  (∀ j ∈ S, ∀ p ∈ P, ∀ t ∈ P, ¬ G.Adj p j → ¬ G.Adj t j → p=t)
+
+/-- Compare the cuts isolating P and two columns S. If the missing pairs
+on those columns form a matching, a neighbor meeting both sides meets
+each in just one vertex. The cut isolating P costs at most two per neighbor
+when no attachment contains three rows and two columns. -/
+private theorem matching_columns_cut (ht : G.CliqueFree 3) (v : V) (dv : G.degree v=11)
+    (P Q S : Finset V) (parts : P ∪ Q = (G.neighborFinset v)ᶜ.erase v) (dis : Disjoint P Q)
+    (pi : ∀ i ∈ P, ∀ j ∈ P, ¬ G.Adj i j) (qi : ∀ i ∈ Q, ∀ j ∈ Q, ¬ G.Adj i j)
+    (edges : rect G P Q=18) (p4 : 4 ≤ P.card) (sq : S ⊆ Q) (s2 : S.card=2)
+    (matchH : MatchingHoles G P S)
+    (short : ∀ x, (G.neighborFinset x ∩ P).card ≤ 2 ∨ (G.neighborFinset x ∩ Q).card ≤ 1) :
+    ∃ c, loss G c ≤ 34 := by
+  classical
+  let R := (G.neighborFinset v)ᶜ.erase v
+  let T := R \ S
+  change P ∪ Q = R at parts
+  have sr : S ⊆ R := parts ▸ sq.trans subset_union_right
+  have pt : P ⊆ T := fun i hi => mem_sdiff.mpr ⟨parts ▸ mem_union_left _ hi,fun h => disjoint_left.mp dis hi (sq h)⟩
+  have unionST : S ∪ T = R := union_sdiff_of_subset sr
+  have disST : Disjoint S T := disjoint_sdiff
+  have ip := rect_independent G P pi
+  have iq := rect_independent G Q qi
+  have main := rect_partition G P Q dis ip iq
+  rw [parts,edges] at main
+  have row (j) (hj : j ∈ S) : 3 ≤ ∑ i ∈ T, arc G j i := by
+    have one : (P.filter (fun i => ¬ G.Adj j i)).card ≤ 1 := by
+      apply card_le_one.mpr
+      intro a ha b hb
+      obtain ⟨pa,na⟩ := mem_filter.mp ha
+      obtain ⟨pb,nb⟩ := mem_filter.mp hb
+      exact matchH.2 j hj a pa b pb (fun h => na h.symm) (fun h => nb h.symm)
+    have eq := P.card_filter_add_card_filter_not (G.Adj j)
+    rw [arc_on]
+    have sub : P.filter (G.Adj j) ⊆ G.neighborFinset j ∩ T := fun i h =>
+      mem_inter.mpr ⟨(G.mem_neighborFinset j i).mpr (mem_filter.mp h).2,pt (mem_filter.mp h).1⟩
+    have := card_le_card sub
+    omega
+  have cross := sum_le_sum (s := S) row
+  simp only [sum_const,Nat.nsmul_eq_mul,s2] at cross
+  change 2*3 ≤ rect G S T at cross
+  have baseline := rect_union_square G S T disST
+  rw [unionST] at baseline
+  change rect G R R = _ at main
+  have point (x : V) : splitTerm G P Q true x + splitTerm G S T true x ≤ 2 := by
+    let N := G.neighborFinset x
+    have sLe : (N ∩ S).card ≤ 2 := (card_le_card inter_subset_right).trans s2.le
+    simp only [splitTerm,if_true,zero_add]
+    change min (N ∩ P).card (1+(N ∩ Q).card) + min (N ∩ S).card (1+(N ∩ T).card) ≤ 2
+    have sh := short x
+    change (N ∩ P).card ≤ 2 ∨ (N ∩ Q).card ≤ 1 at sh
+    by_cases p0 : (N ∩ P).card=0
+    · omega
+    by_cases s0 : (N ∩ S).card=0
+    · omega
+    obtain ⟨p,hp⟩ := card_pos.mp (Nat.pos_of_ne_zero p0)
+    obtain ⟨j,hj⟩ := card_pos.mp (Nat.pos_of_ne_zero s0)
+    have no {a b : V} (ha : a ∈ N) (hb : b ∈ N) : ¬ G.Adj a b := fun edge =>
+      ht _ (SimpleGraph.is3Clique_triple_iff.mpr ⟨(G.mem_neighborFinset x a).mp ha,(G.mem_neighborFinset x b).mp hb,edge⟩)
+    have lp : (N ∩ P).card ≤ 1 := card_le_one.mpr fun a ha b hb =>
+      matchH.2 j (mem_inter.mp hj).2 a (mem_inter.mp ha).2 b (mem_inter.mp hb).2
+        (no (mem_inter.mp ha).1 (mem_inter.mp hj).1) (no (mem_inter.mp hb).1 (mem_inter.mp hj).1)
+    have ls : (N ∩ S).card ≤ 1 := card_le_one.mpr fun a ha b hb =>
+      matchH.1 p (mem_inter.mp hp).2 a (mem_inter.mp ha).2 b (mem_inter.mp hb).2
+        (no (mem_inter.mp hp).1 (mem_inter.mp ha).1) (no (mem_inter.mp hp).1 (mem_inter.mp hb).1)
+    omega
+  obtain ⟨c,h⟩ := split_extension G ht v P Q parts dis true
+  obtain ⟨f,k⟩ := split_extension G ht v S T unionST disST true
+  rw [ip,iq] at h
+  have total := sum_le_sum (s := G.neighborFinset v) (fun x _ => point x)
+  simp only [sum_add_distrib,sum_const,Nat.nsmul_eq_mul,G.card_neighborFinset_eq_degree,dv] at total
+  by_contra! bad
+  have := bad c
+  have := bad f
+  have := loss_twice G c
+  have := loss_twice G f
+  omega
+
+omit [Fintype V] in
+private theorem matching_outside (P Q A B S : Finset V) (out : S ⊆ Q \ B)
+    (one : (((holes G P Q \ (A ×ˢ B)).filter (fun e => e.2 ∈ S))).card ≤ 1) :
+    MatchingHoles G P S := by
+  classical
+  have member (p) (hp : p ∈ P) (j) (hj : j ∈ S) (no : ¬ G.Adj p j) :
+      (p,j) ∈ (holes G P Q \ (A ×ˢ B)).filter (fun e => e.2 ∈ S) :=
+    mem_filter.mpr ⟨mem_sdiff.mpr ⟨mem_filter.mpr ⟨mem_product.mpr ⟨hp,(mem_sdiff.mp (out hj)).1⟩,no⟩,
+      fun h => (mem_sdiff.mp (out hj)).2 (mem_product.mp h).2⟩,hj⟩
+  have eq := card_le_one.mp one
+  exact ⟨fun p hp j hj k hk n m => congrArg Prod.snd (eq _ (member p hp j hj n) _ (member p hp k hk m)),
+    fun j hj p hp t ht n m => congrArg Prod.fst (eq _ (member p hp j hj n) _ (member t ht j hj m))⟩
+
+omit [Fintype V] in
+private theorem outside_columns (P Q A B : Finset V) (three : 3 ≤ (Q \ B).card)
+    (lim : (holes G P Q \ (A ×ˢ B)).card ≤ (Q \ B).card) :
+    (∃ S ⊆ Q, S.card=2 ∧ MatchingHoles G P S) ∨
+    ((Q \ B).card ≤ (holes G P Q \ (A ×ˢ B)).card ∧
+      ∀ j ∈ Q, ∀ p ∈ P, ∀ t ∈ P, ¬ G.Adj p j → ¬ G.Adj t j →
+        p=t ∨ (p∈A ∧ t∈A ∧ j∈B)) := by
+  classical
+  let F := holes G P Q \ (A ×ˢ B)
+  rcases sparse_coordinates F (Q \ B) Prod.snd three lim with ⟨S,sub,two,one⟩ | ⟨full,supp,unique⟩
+  · exact Or.inl ⟨S,sub.trans sdiff_subset,two,matching_outside G P Q A B S sub one⟩
+  refine Or.inr ⟨full,?_⟩
+  intro j hj p hp t ht np nt
+  have memF (i) (ip : i ∈ P) (no : ¬ G.Adj i j) : (i∈A ∧ j∈B) ∨ (i,j) ∈ F := by
+    by_cases ab : (i,j) ∈ A ×ˢ B
+    · exact Or.inl (mem_product.mp ab)
+    · exact Or.inr (mem_sdiff.mpr ⟨mem_filter.mpr ⟨mem_product.mpr ⟨ip,hj⟩,no⟩,ab⟩)
+  by_cases jb : j∈B
+  · have inA (i) (ip : i∈P) (no : ¬ G.Adj i j) : i∈A :=
+      ((memF i ip no).resolve_right (fun h => (mem_sdiff.mp (supp _ h)).2 jb)).1
+    exact Or.inr ⟨inA p hp np,inA t ht nt,jb⟩
+  · have entry (i) (ip : i∈P) (no : ¬ G.Adj i j) : (i,j) ∈ F.filter (fun e => e.2=j) :=
+      mem_filter.mpr ⟨(memF i ip no).resolve_left (fun h => jb h.2),rfl⟩
+    exact Or.inl (congrArg Prod.fst (card_le_one.mp (unique j) _ (entry p hp np) _ (entry t ht nt)))
+
+/-- If six missing pairs already form two rows by three columns, at most
+one other pair is missing. It cannot support a three-row, two-column attachment. -/
+private theorem wide_bipartite_cut (ht : G.CliqueFree 3) (hn : Fintype.card V=22) (v : V) (dv : G.degree v=11)
+    (P Q A B : Finset V) (parts : P ∪ Q = (G.neighborFinset v)ᶜ.erase v) (dis : Disjoint P Q)
+    (pi : ∀ i ∈ P, ∀ j ∈ P, ¬ G.Adj i j) (qi : ∀ i ∈ Q, ∀ j ∈ Q, ¬ G.Adj i j)
+    (edges : rect G P Q=18) (p4 : 4 ≤ P.card) (q4 : 4 ≤ Q.card) (sz : P.card+Q.card=10)
+    (_sa : A ⊆ P) (sb : B ⊆ Q) (a2 : A.card=2) (b3 : B.card=3) (block : A ×ˢ B ⊆ holes G P Q) :
+    ∃ c, loss G c ≤ 34 := by
+  classical
+  let F := holes G P Q \ (A ×ˢ B)
+  have cardF : F.card = (holes G P Q).card-6 := by
+    dsimp [F]; rw [card_sdiff_of_subset block,card_product,a2,b3]
+  have h := count_holes G P Q
+  rw [edges] at h
+  have prod : P.card*Q.card ≤ 25 := by
+    generalize eq : P.card=p at sz p4 ⊢
+    have hp : p≤6 := by omega
+    interval_cases p <;> simp_all <;> omega
+  have f1 : F.card ≤ 1 := by omega
+  have short (x : V) : (G.neighborFinset x ∩ P).card ≤ 2 ∨ (G.neighborFinset x ∩ Q).card ≤ 1 := by
+    by_cases small : (G.neighborFinset x ∩ P).card ≤ 2
+    · exact Or.inl small
+    right
+    have out : ¬ G.neighborFinset x ∩ P ⊆ A := fun sub => small ((card_le_card sub).trans a2.le)
+    obtain ⟨i,ip,ia⟩ := not_subset.mp out
+    have sub : {i} ×ˢ (G.neighborFinset x ∩ Q) ⊆ F := by
+      rintro ⟨t,j⟩ hj
+      obtain ⟨ti,jq⟩ := mem_product.mp hj
+      obtain rfl := mem_singleton.mp ti
+      exact mem_sdiff.mpr ⟨attachment_holes G ht P Q x (mem_product.mpr ⟨ip,jq⟩),fun ab => ia (mem_product.mp ab).1⟩
+    simpa using (card_le_card sub).trans f1
+  have count := card_sdiff_of_subset sb
+  by_cases q5 : 5 ≤ Q.card
+  · obtain ⟨S,out,s2⟩ := exists_subset_card_eq (show 2 ≤ (Q \ B).card by omega)
+    exact matching_columns_cut G ht v dv P Q S parts dis pi qi edges p4 (out.trans sdiff_subset) s2
+      (matching_outside G P Q A B S out ((card_filter_le _ _).trans f1)) short
+  have qeq : Q.card=4 := by omega
+  have peq : P.card=6 := by omega
+  rw [peq,qeq] at h
+  have empty : F=∅ := card_eq_zero.mp (by omega)
+  obtain ⟨j,hj⟩ := card_pos.mp (show 0 < (Q \ B).card by omega)
+  have large : P ⊆ G.neighborFinset j ∩ ((G.neighborFinset v)ᶜ.erase v) := by
+    intro i hi
+    have e : G.Adj i j := by
+      by_contra no
+      have z : (i,j) ∈ F := mem_sdiff.mpr ⟨mem_filter.mpr ⟨mem_product.mpr ⟨hi,(mem_sdiff.mp hj).1⟩,no⟩,
+        fun ab => (mem_sdiff.mp hj).2 (mem_product.mp ab).2⟩
+      rw [empty] at z; exact notMem_empty _ z
+    exact mem_inter.mpr ⟨(G.mem_neighborFinset j i).mpr e.symm,parts ▸ mem_union_left _ hi⟩
+  exact degree_eleven_sparse G ht hn v dv (Or.inr ⟨j,parts ▸ mem_union_right _ (mem_sdiff.mp hj).1,
+    peq.ge.trans (card_le_card large)⟩)
+
+private theorem narrow_bipartite_cut (ht : G.CliqueFree 3) (v : V) (dv : G.degree v=11)
+    (P Q A B : Finset V) (parts : P ∪ Q = (G.neighborFinset v)ᶜ.erase v) (dis : Disjoint P Q)
+    (pi : ∀ i ∈ P, ∀ j ∈ P, ¬ G.Adj i j) (qi : ∀ i ∈ Q, ∀ j ∈ Q, ¬ G.Adj i j)
+    (edges : rect G P Q=18) (p4 : 4 ≤ P.card) (q5 : 5 ≤ Q.card) (sz : P.card+Q.card=10)
+    (sa : A ⊆ P) (sb : B ⊆ Q) (a2 : A.card=2) (b2 : B.card=2) (block : A ×ˢ B ⊆ holes G P Q)
+    (shortP : ∀ x, (G.neighborFinset x ∩ P).card ≤ 2 ∨ (G.neighborFinset x ∩ Q).card ≤ 1)
+    (shortQ : ∀ x, (G.neighborFinset x ∩ Q).card ≤ 2 ∨ (G.neighborFinset x ∩ P).card ≤ 1) :
+    ∃ c, loss G c ≤ 34 := by
+  classical
+  have count := count_holes G P Q
+  rw [edges] at count
+  have prod : P.card*Q.card ≤ 25 := by
+    generalize eq : P.card=p at sz p4 ⊢
+    have hp : p≤5 := by omega
+    interval_cases p <;> simp_all <;> omega
+  have f := card_sdiff_of_subset block
+  rw [card_product,a2,b2] at f
+  have d := card_sdiff_of_subset sb
+  rw [b2] at d
+  rcases outside_columns G P Q A B (by omega) (by omega) with ⟨S,sq,s2,m⟩ | ⟨full,columns⟩
+  · exact matching_columns_cut G ht v dv P Q S parts dis pi qi edges p4 sq s2 m shortP
+  have p5 : P.card=5 := by omega
+  have rev : rect G Q P=18 := (rect_symm G Q P).trans edges
+  have transposed : B ×ˢ A ⊆ holes G Q P := by
+    rintro ⟨j,i⟩ h
+    exact (hole_flip G P Q i j).mpr (block (mem_product.mpr (mem_product.mp h).symm))
+  have r := card_sdiff_of_subset transposed
+  rw [card_product,b2,a2] at r
+  have rc := count_holes G Q P
+  rw [rev,Nat.mul_comm Q.card P.card] at rc
+  have d' := card_sdiff_of_subset sa
+  rw [a2] at d'
+  rcases outside_columns G Q P B A (by omega) (by omega) with ⟨S,sp,s2,m⟩ | ⟨_,rows⟩
+  · exact matching_columns_cut G ht v dv Q P S (by rwa [union_comm]) dis.symm qi pi rev (by omega) sp s2 m shortQ
+  obtain ⟨S,out,s2⟩ := exists_subset_card_eq (show 2 ≤ (Q \ B).card by omega)
+  have sq := out.trans (show Q \ B ⊆ Q from sdiff_subset)
+  apply matching_columns_cut G ht v dv P Q S parts dis pi qi edges p4 sq s2 _ shortP
+  constructor
+  · intro i ip j js k ks nj nk
+    apply (rows i ip j (sq js) k (sq ks) (fun h => nj h.symm) (fun h => nk h.symm)).resolve_right
+    exact fun h => (mem_sdiff.mp (out js)).2 h.1
+  · intro j js i ip t tp ni nt
+    apply (columns j (sq js) i ip t tp ni nt).resolve_right
+    exact fun h => (mem_sdiff.mp (out js)).2 h.2.2
+
+private theorem attachment_block (ht : G.CliqueFree 3) (P Q : Finset V) (a b : ℕ)
+    (has : ∃ x, a ≤ (G.neighborFinset x ∩ P).card ∧ b ≤ (G.neighborFinset x ∩ Q).card) :
+    ∃ A ⊆ P, ∃ B ⊆ Q, A.card=a ∧ B.card=b ∧ A ×ˢ B ⊆ holes G P Q := by
+  classical
+  obtain ⟨x,l,r⟩ := has
+  obtain ⟨A,sa,szA⟩ := exists_subset_card_eq l
+  obtain ⟨B,sb,szB⟩ := exists_subset_card_eq r
+  refine ⟨A,sa.trans inter_subset_right,B,sb.trans inter_subset_right,szA,szB,?_⟩
+  rintro ⟨p,q⟩ h
+  exact attachment_holes G ht P Q x (mem_product.mpr ⟨sa (mem_product.mp h).1,sb (mem_product.mp h).2⟩)
+
+private theorem ordered_bipartite_eighteen (ht : G.CliqueFree 3) (hn : Fintype.card V=22)
+    (v : V) (dv : G.degree v=11) (P Q : Finset V)
+    (parts : P ∪ Q = (G.neighborFinset v)ᶜ.erase v) (dis : Disjoint P Q)
+    (pi : ∀ i ∈ P, ∀ j ∈ P, ¬ G.Adj i j) (qi : ∀ i ∈ Q, ∀ j ∈ Q, ¬ G.Adj i j)
+    (edges : rect G P Q=18) (order : P.card ≤ Q.card) (sz : P.card+Q.card=10) :
+    ∃ c, loss G c ≤ 34 := by
+  classical
+  have rev := (rect_symm G Q P).trans edges
+  by_cases p4 : 4 ≤ P.card
+  swap
+  · have bound : Q.card*P.card ≤ 21 := by
+      generalize eq : P.card=p at sz p4 ⊢
+      have hp : p≤3 := by omega
+      interval_cases p <;> simp_all <;> omega
+    have h := count_holes G Q P
+    obtain ⟨c,hc⟩ := five_hole_cut G ht v dv Q P (by rwa [union_comm]) dis.symm qi pi (by omega) (by omega)
+    exact ⟨c,by omega⟩
+  by_cases tall : ∃ x, 3 ≤ (G.neighborFinset x ∩ P).card ∧ 2 ≤ (G.neighborFinset x ∩ Q).card
+  · obtain ⟨B,sb,A,sa,a,b,block⟩ := attachment_block G ht Q P 2 3 (by obtain ⟨x,l,r⟩ := tall; exact ⟨x,r,l⟩)
+    exact wide_bipartite_cut G ht hn v dv Q P B A (by rwa [union_comm]) dis.symm qi pi rev
+      (by omega) p4 (by omega) sb sa a b block
+  by_cases wide : ∃ x, 2 ≤ (G.neighborFinset x ∩ P).card ∧ 3 ≤ (G.neighborFinset x ∩ Q).card
+  · obtain ⟨A,sa,B,sb,a,b,block⟩ := attachment_block G ht P Q 2 3 wide
+    exact wide_bipartite_cut G ht hn v dv P Q A B parts dis pi qi edges p4 (by omega) sz sa sb a b block
+  by_cases thick : ∃ x, 2 ≤ (G.neighborFinset x ∩ P).card ∧ 2 ≤ (G.neighborFinset x ∩ Q).card
+  · obtain ⟨A,sa,B,sb,a,b,block⟩ := attachment_block G ht P Q 2 2 thick
+    apply narrow_bipartite_cut G ht v dv P Q A B parts dis pi qi edges p4 (by omega) sz sa sb a b block
+    · intro x; by_contra! h; exact tall ⟨x,h⟩
+    · intro x; by_contra! h; exact wide ⟨x,h.2,h.1⟩
+  obtain ⟨c,h⟩ := thin_attachment_extension G ht v P Q parts dis pi qi (by
+    intro x _; by_contra! bad; exact thick ⟨x,bad⟩)
+  exact ⟨c,by omega⟩
+
+/-- Every bipartite residual of a degree-eleven vertex in a triangle-free
+graph on 22 vertices gives a cut losing at most seventeen edges, including
+the eighteen-edge residuals. -/
+theorem degree_eleven_bipartite_residual (ht : G.CliqueFree 3) (hn : Fintype.card V = 22)
+    (v : V) (dv : G.degree v = 11) :
+    let R := (G.neighborFinset v)ᶜ.erase v
+    (G.comap (Subtype.val : R → V)).Colorable 2 → ∃ c, loss G c ≤ 34 := by
+  classical
+  intro R bip
+  by_cases he : (G.comap (Subtype.val : R → V)).edgeFinset.card = 18
+  swap
+  · exact degree_eleven_except_eighteen G ht hn v dv he
+  have sz : R.card = 10 := by
+    change ((G.neighborFinset v)ᶜ.erase v).card = 10
+    rw [card_erase_of_mem (by simp),card_compl,hn,G.card_neighborFinset_eq_degree,dv]
+  let H := G.comap (Subtype.val : R → V)
+  let d : H.Coloring Bool := bip.toColoring (by decide)
+  obtain ⟨P,Q,parts,dis,pi,qi⟩ := lift_parts G R d (fun _ _ => d.valid)
+  have pair := rect_partition G P Q dis (rect_independent G P pi) (rect_independent G Q qi)
+  rw [parts,induced_rect,he] at pair
+  have edges : rect G P Q=18 := by omega
+  have size := card_union_of_disjoint dis
+  rw [parts,sz] at size
+  rcases le_total P.card Q.card with order | order
+  · exact ordered_bipartite_eighteen G ht hn v dv P Q parts dis pi qi edges order size.symm
+  · exact ordered_bipartite_eighteen G ht hn v dv Q P (by rwa [union_comm]) dis.symm qi pi
+      ((rect_symm G Q P).trans edges) order (by omega)
+
 end DenseNeighborhoodCut
 
 #print axioms DenseNeighborhoodCut.neighborhood_identity
@@ -3534,3 +3872,5 @@ end DenseNeighborhoodCut
 #print axioms DenseNeighborhoodCut.degree_eleven_sparse
 #print axioms DenseNeighborhoodCut.degree_eleven_four_attachments
 #print axioms DenseNeighborhoodCut.degree_eleven_few_independent_fours
+
+#print axioms DenseNeighborhoodCut.degree_eleven_bipartite_residual
