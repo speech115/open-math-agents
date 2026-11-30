@@ -1115,6 +1115,388 @@ theorem fin22_high_degree (G : SimpleGraph (Fin 22)) (ht : G.CliqueFree 3) (v : 
       (∑ i, ∑ j, if G.Adj i j ∧ c i = c j then (1 : ℕ) else 0) ≤ 34 :=
   high_degree_22 G ht (Fintype.card_fin 22) v degree
 
+/-- Number of incident edges lost by choosing color b at a neighbor x
+of the root, while the colors outside its neighborhood are fixed. -/
+noncomputable def sideCost (v : V) (d : V → Bool) (x : V) (b : Bool) : ℕ :=
+  ((G.neighborFinset v)ᶜ.filter (fun y => G.Adj x y ∧ b = d y)).card
+
+/-- Doubled loss of the cheapest extension of an exterior coloring. -/
+noncomputable def extensionCost (v : V) (d : V → Bool) : ℕ :=
+  let U := G.neighborFinset v
+  let R := Uᶜ.erase v
+  rect (monoGraph G d) R R + 2*∑ x ∈ U, min (sideCost G v d x false) (sideCost G v d x true)
+
+private theorem extension_identity (ht : G.CliqueFree 3) (v : V) (c d : V → Bool)
+    (agree : ∀ x ∈ (G.neighborFinset v)ᶜ, c x = d x) :
+    let U := G.neighborFinset v
+    let R := Uᶜ.erase v
+    loss G c = rect (monoGraph G d) R R + 2*∑ x ∈ U, sideCost G v d x (c x) := by
+  classical
+  intro U R
+  have residual : rect (monoGraph G c) R R = rect (monoGraph G d) R R := by
+    apply sum_congr rfl; intro x hx; apply sum_congr rfl; intro y hy
+    by_cases h : G.Adj x y ∧ d x = d y <;>
+      simp [arc,monoGraph,agree x (mem_erase.mp hx).2,agree y (mem_erase.mp hy).2,h]
+  have across : rect (monoGraph G c) U Uᶜ = ∑ x ∈ U, sideCost G v d x (c x) := by
+    apply sum_congr rfl; intro x _
+    calc
+      _ = ∑ y ∈ Uᶜ, if G.Adj x y ∧ c x = d y then 1 else 0 := by
+        apply sum_congr rfl; intro y hy; simp only [arc,monoGraph,agree y hy]
+      _ = _ := by simp only [sideCost,sum_boole,Nat.cast_id,U]
+  have e := root_loss G ht v c
+  change loss G c = rect (monoGraph G c) R R + 2*rect (monoGraph G c) U Uᶜ at e
+  rwa [residual,across] at e
+
+/-- For fixed exterior colors the bound is attained, and every other
+extension costs at least as much. The choice at each neighbor is independent. -/
+theorem best_extension (ht : G.CliqueFree 3) (v : V) (d : V → Bool) :
+    (∃ c, (∀ x ∈ (G.neighborFinset v)ᶜ, c x = d x) ∧ loss G c = extensionCost G v d) ∧
+    (∀ c, (∀ x ∈ (G.neighborFinset v)ᶜ, c x = d x) → extensionCost G v d ≤ loss G c) := by
+  classical
+  let U := G.neighborFinset v
+  constructor
+  · let c := fun x => if x ∈ U then decide (sideCost G v d x true ≤ sideCost G v d x false) else d x
+    have agree (x) (hx : x ∈ Uᶜ) : c x = d x := by simp [c,mem_compl.mp hx]
+    refine ⟨c,agree,?_⟩
+    rw [extension_identity G ht v c d agree]
+    unfold extensionCost
+    congr 2
+    apply sum_congr rfl; intro x hx
+    change x ∈ U at hx
+    by_cases h : sideCost G v d x true ≤ sideCost G v d x false
+    · simp [c,hx,h]
+    · simp [c,hx,h,min_eq_left (le_of_not_ge h)]
+  · intro c agree
+    rw [extension_identity G ht v c d agree]
+    apply Nat.add_le_add_left
+    apply Nat.mul_le_mul_left
+    apply sum_le_sum; intro x _
+    cases c x <;> simp
+
+/-- Up to global color reversal the root has color false. Only subsets
+of the residual vertex set need be tested (1024 when the root has degree 11
+in a graph of order 22). -/
+theorem residual_threshold (ht : G.CliqueFree 3) (v : V) (k : ℕ) :
+    (∃ c, loss G c ≤ k) ↔ ∃ P ∈ ((G.neighborFinset v)ᶜ.erase v).powerset,
+      extensionCost G v (fun x => decide (x ∈ P)) ≤ k := by
+  classical
+  constructor
+  · rintro ⟨c,hc⟩
+    let d := fun x => decide (c x ≠ c v)
+    have same (x y : V) : d x = d y ↔ c x = c y := by
+      cases h : c v <;> cases hx : c x <;> cases hy : c y <;> simp [d,h,hx,hy]
+    have eq : loss G d = loss G c := by
+      apply sum_congr rfl; intro x _; apply sum_congr rfl; intro y _
+      simp only [same]
+    let R := (G.neighborFinset v)ᶜ.erase v
+    let P := R.filter (fun x => d x = true)
+    refine ⟨P,mem_powerset.mpr (filter_subset _ _),?_⟩
+    have agree (x) (hx : x ∈ (G.neighborFinset v)ᶜ) : d x = decide (x ∈ P) := by
+      by_cases h : x = v
+      · subst x; simp [P,R,d]
+      · have hr : x ∈ R := mem_erase.mpr ⟨h,hx⟩
+        cases hd : d x <;> simp [P,hr,hd]
+    exact ((best_extension G ht v _).2 d agree).trans (eq.trans_le hc)
+  · rintro ⟨P,_,hp⟩
+    obtain ⟨c,_,hc⟩ := (best_extension G ht v (fun x => decide (x ∈ P))).1
+    exact ⟨c,hc.trans_le hp⟩
+
+/-- In a maximal triangle-free graph each neighbor's attachment to the
+residual is independent and dominates every residual vertex outside it. -/
+theorem maximal_attachment (hmax : Maximal (fun K : SimpleGraph V => K.CliqueFree 3) G)
+    (v x : V) (vx : G.Adj v x) :
+    let R := (G.neighborFinset v)ᶜ.erase v
+    let S := G.neighborFinset x ∩ R
+    (∀ a ∈ S, ∀ b ∈ S, ¬ G.Adj a b) ∧
+    (∀ y ∈ R, y ∉ S → ∃ z ∈ S, G.Adj y z) := by
+  classical
+  intro R S
+  constructor
+  · intro a ha b hb ab
+    exact hmax.1 _ (SimpleGraph.is3Clique_triple_iff.mpr
+      ⟨(G.mem_neighborFinset x a).mp (mem_inter.mp ha).1,
+       (G.mem_neighborFinset x b).mp (mem_inter.mp hb).1,ab⟩)
+  · intro y hy out
+    have vy : ¬ G.Adj v y := fun a => (mem_compl.mp (mem_erase.mp hy).2) ((G.mem_neighborFinset v y).mpr a)
+    have xy : ¬ G.Adj x y := fun a => out (mem_inter.mpr ⟨(G.mem_neighborFinset x y).mpr a,hy⟩)
+    have ne : x ≠ y := fun e => vy (e ▸ vx)
+    obtain ⟨s,xs,ys,cx,cy⟩ := SimpleGraph.exists_of_maximal_cliqueFree_not_adj (n := 2) hmax ne xy
+    have sz : s.card = 1 := by have n := cx.card_eq; rw [card_insert_of_notMem xs] at n; omega
+    obtain ⟨z,rfl⟩ := card_eq_one.mp sz
+    have xz : G.Adj x z := cx.isClique (by simp) (by simp) (by simpa using xs)
+    have yz : G.Adj y z := cy.isClique (by simp) (by simp) (by simpa using ys)
+    have zv : z ≠ v := fun e => vy (e ▸ yz.symm)
+    have vz : ¬ G.Adj v z := fun a => hmax.1 _ (SimpleGraph.is3Clique_triple_iff.mpr ⟨vx,a,xz⟩)
+    refine ⟨z,mem_inter.mpr ⟨(G.mem_neighborFinset x z).mpr xz,mem_erase.mpr ⟨zv,mem_compl.mpr ?_⟩⟩,yz⟩
+    exact fun h => vz ((G.mem_neighborFinset v z).mp h)
+
+omit [Fintype V] in
+private theorem induced_tri (ht : G.CliqueFree 3) (R : Finset V) :
+    (G.comap (Subtype.val : R → V)).CliqueFree 3 := by
+  intro s hs
+  obtain ⟨x,y,z,xy,xz,yz,_⟩ := SimpleGraph.is3Clique_iff.mp hs
+  exact ht _ (SimpleGraph.is3Clique_triple_iff.mpr
+    (show G.Adj x.val y.val ∧ G.Adj x.val z.val ∧ G.Adj y.val z.val from ⟨xy,xz,yz⟩))
+
+omit [Fintype V] in
+private theorem lift_parts (R : Finset V) (d : R → Bool)
+    (proper : ∀ x y : R, G.Adj x y → d x ≠ d y) :
+    ∃ P Q, P ∪ Q = R ∧ Disjoint P Q ∧
+      (∀ x ∈ P, ∀ y ∈ P, ¬ G.Adj x y) ∧ (∀ x ∈ Q, ∀ y ∈ Q, ¬ G.Adj x y) := by
+  classical
+  let c (x : V) := if h : x ∈ R then d ⟨x,h⟩ else false
+  let F (b : Bool) := R.filter (fun x => c x = b)
+  have independent (b : Bool) (x) (hx : x ∈ F b) (y) (hy : y ∈ F b) : ¬ G.Adj x y := by
+    obtain ⟨rx,ex⟩ := mem_filter.mp hx
+    obtain ⟨ry,ey⟩ := mem_filter.mp hy
+    exact fun xy => proper ⟨x,rx⟩ ⟨y,ry⟩ xy
+      (by simpa only [c,dif_pos rx,dif_pos ry] using ex.trans ey.symm)
+  refine ⟨F false,F true,?_,?_,independent false,independent true⟩
+  · ext x; cases h : c x <;> simp [F,h]
+  · apply disjoint_left.mpr; intro x px qx
+    have a : c x = false := (mem_filter.mp px).2
+    have b : c x = true := (mem_filter.mp qx).2
+    rw [a] at b; contradiction
+
+private theorem pair_holes (ht : G.CliqueFree 3) (P Q : Finset V) (x : V) :
+    (G.neighborFinset x ∩ P).card * (G.neighborFinset x ∩ Q).card + rect G P Q ≤ P.card*Q.card := by
+  classical
+  let F := (P ×ˢ Q).filter (fun z => ¬ G.Adj z.1 z.2)
+  have sub : (G.neighborFinset x ∩ P) ×ˢ (G.neighborFinset x ∩ Q) ⊆ F := by
+    rintro ⟨p,q⟩ h
+    obtain ⟨hp,hq⟩ := mem_product.mp h
+    obtain ⟨xp,pm⟩ := mem_inter.mp hp
+    obtain ⟨xq,qm⟩ := mem_inter.mp hq
+    exact mem_filter.mpr ⟨mem_product.mpr ⟨pm,qm⟩,fun pq => ht _ (SimpleGraph.is3Clique_triple_iff.mpr
+      ⟨(G.mem_neighborFinset x _).mp xp,(G.mem_neighborFinset x _).mp xq,pq⟩)⟩
+  have count := card_le_card sub
+  rw [card_product] at count
+  have edges : rect G P Q = ((P ×ˢ Q).filter (fun z => G.Adj z.1 z.2)).card := by
+    calc
+      _ = ∑ z ∈ P ×ˢ Q, (if G.Adj z.1 z.2 then 1 else 0) := (sum_product _ _ _).symm
+      _ = _ := by simp only [sum_boole,Nat.cast_id]
+  have eq := (P ×ˢ Q).card_filter_add_card_filter_not (fun z => G.Adj z.1 z.2)
+  rw [← edges,card_product] at eq
+  change _ + F.card = _ at eq
+  omega
+
+private theorem erase_vertex_edges (v : V) :
+    rect G (univ.erase v) (univ.erase v) + 2 * G.degree v = 2*G.edgeFinset.card := by
+  classical
+  let R := (univ : Finset V).erase v
+  have decomp (f : V → ℕ) : (∑ x, f x) = f v + ∑ x ∈ R, f x := by
+    rw [add_comm]; exact (sum_erase_add _ _ (mem_univ v)).symm
+  have row : ∑ x ∈ R, arc G v x = G.degree v := by
+    have e := decomp (arc G v)
+    rw [arc_sum] at e
+    simpa [arc] using e.symm
+  have col : ∑ x ∈ R, arc G x v = G.degree v := by simpa only [arc_symm G _ v] using row
+  have total : (∑ x, ∑ y, arc G x y) = 2*G.edgeFinset.card := by
+    simp_rw [arc_sum]; exact G.sum_degrees_eq_twice_card_edges
+  rw [decomp (fun x => ∑ y, arc G x y),arc_sum] at total
+  have rows (x : V) : (∑ y, arc G x y) = arc G x v + ∑ y ∈ R, arc G x y := decomp _
+  simp_rw [rows] at total
+  rw [sum_add_distrib,col] at total
+  change (∑ x ∈ R, ∑ y ∈ R, arc G x y) + 2 * G.degree v = _
+  omega
+
+/-- A triangle-free graph on ten vertices with at least 22 edges is bipartite. -/
+theorem dense_ten_bipartite (ht : G.CliqueFree 3) (hn : Fintype.card V = 10)
+    (hm : 22 ≤ G.edgeFinset.card) : ∃ c : V → Bool, ∀ x y, G.Adj x y → c x ≠ c y := by
+  classical
+  by_cases large : ∀ v, 5 ≤ G.degree v
+  · have : Nonempty V := Fintype.card_pos_iff.mp (by omega)
+    have hc : G.Colorable 2 := SimpleGraph.colorable_of_cliqueFree_lt_minDegree ht (by
+      rw [hn]; exact G.le_minDegree_of_forall_le_degree 5 large)
+    let c : G.Coloring Bool := hc.toColoring (by decide)
+    exact ⟨c,fun _ _ => c.valid⟩
+  push Not at large
+  obtain ⟨v,small⟩ := large
+  let R := (univ : Finset V).erase v
+  let H := G.comap (Subtype.val : R → V)
+  have rn : R.card = 9 := by simp [R,hn]
+  have residual := erase_vertex_edges G v
+  change rect G R R + _ = _ at residual
+  have twice : rect G R R = 2*H.edgeFinset.card := induced_rect G R
+  have many : 18 ≤ H.edgeFinset.card := by omega
+  obtain ⟨d,proper⟩ := dense_nine_bipartite H (induced_tri G ht R) (by rwa [Fintype.card_coe]) many
+  obtain ⟨P,Q,parts,dis,pi,qi⟩ := lift_parts G R d proper
+  have e := rect_partition G P Q dis (rect_independent G P pi) (rect_independent G Q qi)
+  rw [parts] at e
+  have sizes := card_union_of_disjoint dis
+  rw [parts,rn] at sizes
+  have maxprod (a b : ℕ) (h : a+b=9) : a*b ≤ 20 := by
+    have ha : a ≤ 9 := by omega
+    interval_cases a <;> simp_all <;> omega
+  have bound := maxprod _ _ sizes.symm
+  let A := G.neighborFinset v ∩ P
+  let B := G.neighborFinset v ∩ Q
+  have nb : A ∪ B = G.neighborFinset v := by
+    ext x; change x ∈ (_ ∩ P) ∪ (_ ∩ Q) ↔ _
+    rw [← inter_union_distrib_left,parts]
+    simp only [R,mem_inter,mem_erase,mem_univ,and_true,G.mem_neighborFinset,and_iff_left_iff_imp]
+    exact fun h => h.ne.symm
+  have ab : A.card + B.card = G.degree v := by
+    have disj : Disjoint A B := dis.mono (inter_subset_right) (inter_subset_right)
+    rw [← card_union_of_disjoint disj, nb,G.card_neighborFinset_eq_degree]
+  have holes := pair_holes G ht P Q v
+  change A.card * B.card + _ ≤ _ at holes
+  have side : A.card = 0 ∨ B.card = 0 := by
+    by_contra! both
+    have lin (a b : ℕ) (ha : 0 < a) (hb : 0 < b) : a+b ≤ a*b+1 := by
+      cases a <;> cases b <;> simp_all [Nat.succ_mul,Nat.mul_succ]; omega
+    have le := lin A.card B.card (by omega) (by omega)
+    omega
+  have split (x : V) (hx : x ≠ v) : x ∈ P ∨ x ∈ Q := mem_union.mp
+    (parts ▸ (show x ∈ R from mem_erase.mpr ⟨hx,mem_univ _⟩))
+  have extend (S T : Finset V)
+      (cover : ∀ x, x ≠ v → x ∈ S ∨ x ∈ T)
+      (si : ∀ x ∈ S, ∀ y ∈ S, ¬ G.Adj x y) (ti : ∀ x ∈ T, ∀ y ∈ T, ¬ G.Adj x y)
+      (empty : (G.neighborFinset v ∩ S).card = 0) :
+      ∃ c : V → Bool, ∀ x y, G.Adj x y → c x ≠ c y := by
+    have none {x} (hx : x ∈ S) (vx : G.Adj v x) := (disjoint_iff_inter_eq_empty.mpr (card_eq_zero.mp empty)).le_bot
+      (mem_inter.mpr ⟨(G.mem_neighborFinset v x).mpr vx,hx⟩)
+    refine ⟨fun x => decide (x ∈ T),?_⟩
+    intro x y edge same
+    have eq : x ∈ T ↔ y ∈ T := by simpa using same
+    by_cases tx : x ∈ T
+    · exact ti x tx y (eq.mp tx) edge
+    · have ty := fun h => tx (eq.mpr h)
+      by_cases xv : x = v
+      · subst x
+        exact (notMem_empty y) (none ((cover y edge.ne.symm).resolve_right ty) edge)
+      · have sx := (cover x xv).resolve_right tx
+        by_cases yv : y = v
+        · subst y; exact (notMem_empty x) (none sx edge.symm)
+        · exact si x sx y ((cover y yv).resolve_right ty) edge
+  rcases side with a | b
+  · exact extend P Q split pi qi a
+  · exact extend Q P (fun x hx => (split x hx).symm) qi pi b
+
+/-- Averaging the two colors of the root after optimizing its independent
+neighbors loses at most 3/2 edges per neighbor if each one touches at
+most one vertex on one of the two sides of the bipartite residual. -/
+theorem thin_attachment_extension (ht : G.CliqueFree 3) (v : V) (P Q : Finset V)
+    (parts : P ∪ Q = (G.neighborFinset v)ᶜ.erase v) (dis : Disjoint P Q)
+    (pi : ∀ x ∈ P, ∀ y ∈ P, ¬ G.Adj x y) (qi : ∀ x ∈ Q, ∀ y ∈ Q, ¬ G.Adj x y)
+    (thin : ∀ x ∈ G.neighborFinset v, (G.neighborFinset x ∩ P).card ≤ 1 ∨
+      (G.neighborFinset x ∩ Q).card ≤ 1) : ∃ c, loss G c ≤ 3 * G.degree v := by
+  classical
+  let U := G.neighborFinset v
+  let R := Uᶜ.erase v
+  change P ∪ Q = R at parts
+  let d (b : Bool) (y : V) := if y=v then b else decide (y ∈ Q)
+  have cp (b) (y) (hy : y ∈ P) : d b y = false := by
+    have hr : y ∈ R := parts ▸ mem_union_left Q hy
+    simp [d,(mem_erase.mp hr).1,disjoint_left.mp dis hy]
+  have cq (b) (y) (hy : y ∈ Q) : d b y = true := by
+    have hr : y ∈ R := parts ▸ mem_union_right P hy
+    simp [d,(mem_erase.mp hr).1,hy]
+  have residual (b) : rect (monoGraph G (d b)) R R = 0 := by
+    apply rect_independent
+    intro x hx y hy edge
+    have eq := edge.2
+    rw [← parts] at hx hy
+    rcases mem_union.mp hx with a | a <;> rcases mem_union.mp hy with z | z
+    · exact pi x a y z edge.1
+    · rw [cp b x a,cq b y z] at eq; contradiction
+    · rw [cq b x a,cp b y z] at eq; contradiction
+    · exact qi x a y z edge.1
+  let n (S : Finset V) (x : V) := (G.neighborFinset x ∩ S).card
+  have row (x) (hx : x ∈ U) (b t : Bool) : sideCost G v (d b) x t =
+      (if t=b then 1 else 0) + (if t then n Q x else n P x) := by
+    let f (y : V) : ℕ := if G.Adj x y ∧ t = d b y then 1 else 0
+    have grouped (S : Finset V) (k : Bool) (h : ∀ y ∈ S, d b y = k) :
+        ∑ y ∈ S, f y = if t=k then n S x else 0 := by
+      by_cases eq : t=k
+      · rw [if_pos eq,show n S x = ∑ y ∈ S, arc G x y from (arc_on G x S).symm]
+        apply sum_congr rfl; intro y hy; simp [f,arc,h y hy,eq]
+      · rw [if_neg eq]; apply sum_eq_zero; intro y hy; simp [f,h y hy,eq]
+    have sumP := grouped P false (cp b)
+    have sumQ := grouped Q true (cq b)
+    have xv := ((G.mem_neighborFinset v x).mp hx).symm
+    have vr : v ∉ R := notMem_erase _ _
+    have eq : insert v R = Uᶜ := insert_erase (by simp [U])
+    calc
+      _ = ∑ y ∈ Uᶜ, f y := by simp only [sideCost,U,f,sum_boole,Nat.cast_id]
+      _ = _ := by
+        rw [← eq,sum_insert vr,← parts,sum_union dis,sumP,sumQ]
+        cases t <;> cases b <;> simp [f,d,xv]
+  let term (b : Bool) (x : V) := min (sideCost G v (d b) x false) (sideCost G v (d b) x true)
+  have bounded (x) (hx : x ∈ U) : term false x + term true x ≤ 3 := by
+    have small : n P x ≤ 1 ∨ n Q x ≤ 1 := thin x hx
+    simp only [term,row x hx,Bool.false_eq_true,Bool.true_eq_false,if_false,if_true,zero_add]
+    omega
+  have total := sum_le_sum (s := U) (fun x hx => bounded x hx)
+  rw [sum_add_distrib] at total
+  have sumCost (b) : extensionCost G v (d b) = 2*∑ x ∈ U, term b x := by
+    change rect (monoGraph G (d b)) R R + _ = _
+    rw [residual,zero_add]
+  have cu : U.card = G.degree v := G.card_neighborFinset_eq_degree v
+  simp only [sum_const,Nat.nsmul_eq_mul,cu] at total
+  have half : extensionCost G v (d false) ≤ 3*G.degree v ∨ extensionCost G v (d true) ≤ 3*G.degree v := by
+    rw [sumCost,sumCost]; omega
+  rcases half with h | h
+  · obtain ⟨c,_,eq⟩ := (best_extension G ht v (d false)).1
+    exact ⟨c,eq.trans_le h⟩
+  · obtain ⟨c,_,eq⟩ := (best_extension G ht v (d true)).1
+    exact ⟨c,eq.trans_le h⟩
+
+/-- Averaging the two colors of the root after optimizing its independent
+neighbors loses at most 3/2 edges per neighbor whenever the bipartite
+residual has at most three missing cross pairs. -/
+private theorem three_hole_extension (ht : G.CliqueFree 3) (v : V) (P Q : Finset V)
+    (parts : P ∪ Q = (G.neighborFinset v)ᶜ.erase v) (dis : Disjoint P Q)
+    (pi : ∀ x ∈ P, ∀ y ∈ P, ¬ G.Adj x y) (qi : ∀ x ∈ Q, ∀ y ∈ Q, ¬ G.Adj x y)
+    (few : P.card*Q.card ≤ rect G P Q + 3) : ∃ c, loss G c ≤ 3 * G.degree v := by
+  apply thin_attachment_extension G ht v P Q parts dis pi qi
+  intro x _
+  have miss := pair_holes G ht P Q x
+  by_contra! both
+  have lower := Nat.mul_le_mul both.1 both.2
+  omega
+
+/-- For degree eleven, only residuals with 18 through 21 edges remain:
+sparse residuals use the neighborhood cut, and dense residuals use an
+optimized bipartite extension. -/
+theorem degree_eleven_residual (ht : G.CliqueFree 3) (hn : Fintype.card V = 22) (v : V)
+    (dv : G.degree v = 11) :
+    let R := (G.neighborFinset v)ᶜ.erase v
+    let H := G.comap (Subtype.val : R → V)
+    (H.edgeFinset.card ≤ 17 ∨ 22 ≤ H.edgeFinset.card) → ∃ c, loss G c ≤ 34 := by
+  classical
+  intro R H regime
+  have e : rect G R R = 2*H.edgeFinset.card := induced_rect G R
+  rcases regime with low | high
+  · exact sparse_root G ht v (show rect G R R ≤ 34 by omega)
+  have sz : R.card = 10 := by
+    change ((G.neighborFinset v)ᶜ.erase v).card = 10
+    rw [card_erase_of_mem (by simp),card_compl,hn,G.card_neighborFinset_eq_degree,dv]
+  obtain ⟨d,proper⟩ := dense_ten_bipartite H (induced_tri G ht R) (by rwa [Fintype.card_coe]) high
+  obtain ⟨P,Q,parts,dis,pi,qi⟩ := lift_parts G R d proper
+  have split := rect_partition G P Q dis (rect_independent G P pi) (rect_independent G Q qi)
+  rw [parts] at split
+  have sizes := card_union_of_disjoint dis
+  rw [parts,sz] at sizes
+  have bound (a b : ℕ) (h : a+b=10) : a*b ≤ 25 := by
+    have ha : a ≤ 10 := by omega
+    interval_cases a <;> simp_all <;> omega
+  have lim := bound _ _ sizes.symm
+  obtain ⟨c,hc⟩ := three_hole_extension G ht v P Q parts dis pi qi (by omega)
+  exact ⟨c,by omega⟩
+
+theorem degree_eleven_masks (ht : G.CliqueFree 3) (hn : Fintype.card V = 22) (v : V)
+    (dv : G.degree v = 11) :
+    let R := (G.neighborFinset v)ᶜ.erase v
+    R.powerset.card = 1024 ∧ ((∃ c, loss G c ≤ 34) ↔
+      ∃ P ∈ R.powerset, extensionCost G v (fun x => decide (x ∈ P)) ≤ 34) := by
+  classical
+  intro R
+  refine ⟨?_,residual_threshold G ht v 34⟩
+  change ((G.neighborFinset v)ᶜ.erase v).powerset.card = 1024
+  rw [card_powerset,card_erase_of_mem (by simp),card_compl,hn,G.card_neighborFinset_eq_degree,dv]
+  decide
+
 end DenseNeighborhoodCut
 
 #print axioms DenseNeighborhoodCut.neighborhood_identity
@@ -1136,3 +1518,10 @@ end DenseNeighborhoodCut
 #print axioms DenseNeighborhoodCut.dense_nine_bipartite
 #print axioms DenseNeighborhoodCut.high_degree_22
 #print axioms DenseNeighborhoodCut.fin22_high_degree
+#print axioms DenseNeighborhoodCut.best_extension
+#print axioms DenseNeighborhoodCut.residual_threshold
+#print axioms DenseNeighborhoodCut.dense_ten_bipartite
+#print axioms DenseNeighborhoodCut.degree_eleven_residual
+#print axioms DenseNeighborhoodCut.maximal_attachment
+#print axioms DenseNeighborhoodCut.degree_eleven_masks
+#print axioms DenseNeighborhoodCut.thin_attachment_extension
