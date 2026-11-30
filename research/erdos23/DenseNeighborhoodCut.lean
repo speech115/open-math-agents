@@ -2952,6 +2952,211 @@ theorem degree_eleven_nineteen_patterns (ht : G.CliqueFree 3) (hn : Fintype.card
     exact ordered_nineteen_split G ht v z dv Q P (by simpa [union_comm Q P] using parts)
       (by simpa [union_comm Q P] using fresh) dis.symm qi pi (by omega) b0 order (by omega)
 
+/-- Compare the cuts isolating two complete rows and the whole column side.
+An attachment meeting the two rows cannot meet any column. An attachment
+meeting three columns can meet only rows in the neighborhood of z, since
+the one remaining incomplete row misses at most two columns. -/
+private theorem complete_rows_cut (ht : G.CliqueFree 3) (v z : V) (dv : G.degree v = 11)
+    (P Q : Finset V) (parts : insert z (P ∪ Q) = (G.neighborFinset v)ᶜ.erase v)
+    (fresh : z ∉ P ∪ Q) (dis : Disjoint P Q)
+    (pi : ∀ i ∈ P, ∀ j ∈ P, ¬ G.Adj i j) (qi : ∀ i ∈ Q, ∀ j ∈ Q, ¬ G.Adj i j)
+    (edges : rect G ((G.neighborFinset v)ᶜ.erase v) ((G.neighborFinset v)ᶜ.erase v) = 38)
+    (u : V) (D : Finset V) (d2 : D.card ≤ 2)
+    (cover : ∀ i ∈ P, ∀ j ∈ Q, ¬ G.Adj i j →
+      (i ∈ G.neighborFinset z ∩ P ∧ j ∈ G.neighborFinset z ∩ Q) ∨ (i = u ∧ j ∈ D))
+    (rows : (G.neighborFinset z ∩ P).card + 3 ≤ P.card) (cols : 4 ≤ Q.card)
+    (core : (G.neighborFinset z ∩ P).card ≤ 2)
+    (thin : (G.neighborFinset z ∩ P).card ≤ 1 ∨ (G.neighborFinset z ∩ Q).card ≤ 2) :
+    ∃ c, loss G c ≤ 34 := by
+  classical
+  let R := (G.neighborFinset v)ᶜ.erase v
+  let A := G.neighborFinset z ∩ P
+  let B := G.neighborFinset z ∩ Q
+  change A.card+3 ≤ P.card at rows
+  change A.card ≤ 2 at core
+  change A.card ≤ 1 ∨ B.card ≤ 2 at thin
+  change rect G R R = 38 at edges
+  change insert z (P ∪ Q) = R at parts
+  have enough : 2 ≤ (P \ insert u A).card := by
+    have := le_card_sdiff (insert u A) P
+    have := card_insert_le u A
+    omega
+  obtain ⟨S,subS,s2⟩ := exists_subset_card_eq enough
+  have sp : S ⊆ P := subS.trans sdiff_subset
+  have complete (i) (hi : i ∈ S) (j) (hj : j ∈ Q) : G.Adj i j := by
+    by_contra absent
+    have out := (mem_sdiff.mp (subS hi)).2
+    rcases cover i (sp hi) j hj absent with h | h
+    · exact out (mem_insert_of_mem h.1)
+    · exact out (mem_insert.mpr (Or.inl h.1))
+  let T := R \ S
+  have pr : P ⊆ R := by rw [← parts]; exact (subset_union_left (s₂ := Q)).trans (subset_insert _ _)
+  have qt : Q ⊆ T := by
+    intro j hj
+    exact mem_sdiff.mpr ⟨parts ▸ mem_insert_of_mem (mem_union_right _ hj),
+      fun js => disjoint_left.mp dis (sp js) hj⟩
+  have unionST : S ∪ T = R := union_sdiff_of_subset (sp.trans pr)
+  have rowCross (i) (hi : i ∈ S) : Q.card ≤ ∑ j ∈ T, arc G i j := by
+    rw [arc_on]
+    apply card_le_card
+    intro j hj
+    exact mem_inter.mpr ⟨(G.mem_neighborFinset i j).mpr (complete i hi j hj),qt hj⟩
+  have cross := sum_le_sum (s := S) rowCross
+  simp only [sum_const,Nat.nsmul_eq_mul,s2] at cross
+  change 2*Q.card ≤ rect G S T at cross
+  have first := rect_union_square G S T (show Disjoint S T from disjoint_sdiff)
+  rw [unionST,edges] at first
+  have zp : z ∉ P := fun h => fresh (mem_union_left _ h)
+  have zq : z ∉ Q := fun h => fresh (mem_union_right _ h)
+  have unionQ : Q ∪ insert z P = R := by rwa [union_insert,union_comm Q P]
+  have disQ : Disjoint Q (insert z P) := (disjoint_insert_left.mpr ⟨zq,dis⟩).symm
+  have second := rect_union_square G {z} P (disjoint_singleton_left.mpr zp)
+  have row : rect G {z} P = A.card := by simp [rect,arc_on,A]
+  rw [singleton_union,rect_independent G P pi,row,show rect G {z} {z} = 0 by simp [rect,arc]] at second
+  have point (x : V) : splitTerm G S T true x + splitTerm G Q (insert z P) true x ≤ 2 := by
+    let N := G.neighborFinset x
+    let C := N ∩ Q
+    let J := N ∩ P
+    have firstLe : (N ∩ S).card ≤ 2 := (card_le_card inter_subset_right).trans s2.le
+    simp only [splitTerm,if_true,zero_add]
+    change min (N ∩ S).card (1+(N ∩ T).card) + min C.card (1+(N ∩ insert z P).card) ≤ 2
+    by_cases none : (N ∩ S).card = 0
+    swap
+    · obtain ⟨i,hi⟩ := card_pos.mp (Nat.pos_of_ne_zero none)
+      have zero : C.card=0 := by
+        apply card_eq_zero.mpr; apply eq_empty_iff_forall_notMem.mpr
+        intro j hj
+        exact ht _ (SimpleGraph.is3Clique_triple_iff.mpr ⟨(G.mem_neighborFinset x i).mp (mem_inter.mp hi).1,
+          (G.mem_neighborFinset x j).mp (mem_inter.mp hj).1,complete i (mem_inter.mp hi).2 j (mem_inter.mp hj).2⟩)
+      omega
+    by_cases few : C.card ≤ 2
+    · omega
+    have absent (i) (hi : i ∈ J) (j) (hj : j ∈ C) : ¬ G.Adj i j :=
+      fun ij => ht _ (SimpleGraph.is3Clique_triple_iff.mpr ⟨(G.mem_neighborFinset x i).mp (mem_inter.mp hi).1,
+        (G.mem_neighborFinset x j).mp (mem_inter.mp hj).1,ij⟩)
+    have onlyA : J ⊆ A := by
+      intro i hi
+      by_contra outside
+      have sub : C ⊆ D := by
+        intro j hj
+        exact ((cover i (mem_inter.mp hi).2 j (mem_inter.mp hj).2 (absent i hi j hj)).resolve_left
+          (fun h => outside h.1)).2
+      exact few ((card_le_card sub).trans d2)
+    by_cases xz : z ∈ N
+    · have sub : N ∩ insert z P ⊆ {z} := by
+        intro i hi
+        obtain ⟨xi,side⟩ := mem_inter.mp hi
+        rcases mem_insert.mp side with eq | ip
+        · exact mem_singleton.mpr eq
+        have zi := (mem_inter.mp (onlyA (mem_inter.mpr ⟨xi,ip⟩))).1
+        exact False.elim (ht _ (SimpleGraph.is3Clique_triple_iff.mpr ⟨(G.mem_neighborFinset x z).mp xz,
+          (G.mem_neighborFinset x i).mp xi,(G.mem_neighborFinset z i).mp zi⟩))
+      have small : (N ∩ insert z P).card ≤ 1 := by simpa using card_le_card sub
+      omega
+    · have eq : N ∩ insert z P = J := by ext i; simp [J]; grind
+      rw [eq]
+      rcases thin with a1 | b2
+      · have small := (card_le_card onlyA).trans a1
+        omega
+      · have outside : ¬ C ⊆ B := fun sub => few ((card_le_card sub).trans b2)
+        obtain ⟨j,hj,jb⟩ := not_subset.mp outside
+        have sub : J ⊆ {u} := by
+          intro i hi
+          exact mem_singleton.mpr (((cover i (mem_inter.mp hi).2 j (mem_inter.mp hj).2 (absent i hi j hj)).resolve_left
+            (fun h => jb h.2)).1)
+        have small : J.card ≤ 1 := by simpa using card_le_card sub
+        omega
+  obtain ⟨c₁,h₁⟩ := split_extension G ht v S T unionST disjoint_sdiff true
+  obtain ⟨c₂,h₂⟩ := split_extension G ht v Q (insert z P) unionQ disQ true
+  rw [rect_independent G Q qi] at h₂
+  have bound := sum_le_sum (s := G.neighborFinset v) (fun x _ => point x)
+  simp only [sum_add_distrib,sum_const,Nat.nsmul_eq_mul,G.card_neighborFinset_eq_degree,dv] at bound
+  by_contra! bad
+  have := bad c₁
+  have := bad c₂
+  have := loss_twice G c₁
+  have := loss_twice G c₂
+  omega
+
+/-- Every nineteen-edge residual outside a degree-eleven closed neighborhood
+of a triangle-free graph of order 22 admits the required 17-edge deletion. -/
+theorem degree_eleven_all_nineteen (ht : G.CliqueFree 3) (hn : Fintype.card V = 22)
+    (v : V) (dv : G.degree v = 11) :
+    let R := (G.neighborFinset v)ᶜ.erase v
+    (G.comap (Subtype.val : R → V)).edgeFinset.card = 19 → ∃ c, loss G c ≤ 34 := by
+  classical
+  intro R he
+  rcases degree_eleven_nineteen_patterns G ht hn v dv he with cut | patterns
+  · exact cut
+  obtain ⟨z,P,Q,parts,fresh,dis,pi,qi,sizes,shape⟩ := patterns
+  let A := G.neighborFinset z ∩ P
+  let B := G.neighborFinset z ∩ Q
+  let F := (holes G P Q) \ (A ×ˢ B)
+  have core : rect G R R = 38 := by rw [induced_rect,he]
+  have missing (i) (ip : i ∈ P) (j) (jq : j ∈ Q) (no : ¬ G.Adj i j) :
+      (i ∈ A ∧ j ∈ B) ∨ (i,j) ∈ F := by
+    by_cases ab : (i,j) ∈ A ×ˢ B
+    · exact Or.inl (mem_product.mp ab)
+    · exact Or.inr (mem_sdiff.mpr ⟨mem_filter.mpr ⟨mem_product.mpr ⟨ip,jq⟩,no⟩,ab⟩)
+  rcases shape with ⟨a1,_,u,_,_,D,d2,f⟩ | ⟨a2,b2,f⟩
+  · change A.card=1 at a1
+    change F={u} ×ˢ D at f
+    apply complete_rows_cut G ht v z dv P Q parts fresh dis pi qi core u D d2.le
+    · intro i ip j jq no
+      rcases missing i ip j jq no with h | h
+      · exact Or.inl h
+      · rw [f] at h
+        exact Or.inr ⟨mem_singleton.mp (mem_product.mp h).1,(mem_product.mp h).2⟩
+    · change A.card+3 ≤ P.card; rcases sizes with h | h <;> omega
+    · rcases sizes with h | h <;> omega
+    · exact a1.le.trans (by decide)
+    · exact Or.inl a1.le
+  · change A.card=2 at a2
+    change B.card=2 at b2
+    change F.card=1 at f
+    obtain ⟨⟨u,w⟩,fw⟩ := card_eq_one.mp f
+    have data (i) (ip : i ∈ P) (j) (jq : j ∈ Q) (no : ¬ G.Adj i j) :
+        (i ∈ A ∧ j ∈ B) ∨ (i=u ∧ j=w) := by
+      rcases missing i ip j jq no with h | h
+      · exact Or.inl h
+      · rw [fw] at h
+        exact Or.inr (Prod.mk.inj (mem_singleton.mp h))
+    rcases sizes with ⟨p4,q5⟩ | ⟨p5,q4⟩
+    · apply complete_rows_cut G ht v z dv Q P (by simpa [union_comm Q P] using parts)
+        (by simpa [union_comm Q P] using fresh) dis.symm qi pi core w {u} (by simp)
+      · intro j jq i ip absent
+        rcases data i ip j jq (fun ij => absent ij.symm) with h | h
+        · exact Or.inl ⟨h.2,h.1⟩
+        · exact Or.inr ⟨h.2,mem_singleton.mpr h.1⟩
+      · change B.card+3 ≤ Q.card; omega
+      · exact p4.ge
+      · exact b2.le
+      · exact Or.inr a2.le
+    · apply complete_rows_cut G ht v z dv P Q parts fresh dis pi qi core u {w} (by simp)
+      · intro i ip j jq no
+        rcases data i ip j jq no with h | h
+        · exact Or.inl h
+        · exact Or.inr ⟨h.1,mem_singleton.mpr h.2⟩
+      · change A.card+3 ≤ P.card; omega
+      · exact q4.ge
+      · exact a2.le
+      · exact Or.inr b2.le
+
+/-- Among ten-vertex residuals of a degree-eleven vertex, only the
+eighteen-edge count remains outside the established cut bound. -/
+theorem degree_eleven_except_eighteen (ht : G.CliqueFree 3) (hn : Fintype.card V = 22)
+    (v : V) (dv : G.degree v = 11) :
+    let R := (G.neighborFinset v)ᶜ.erase v
+    (G.comap (Subtype.val : R → V)).edgeFinset.card ≠ 18 → ∃ c, loss G c ≤ 34 := by
+  intro R ne
+  let m := (G.comap (Subtype.val : R → V)).edgeFinset.card
+  change m ≠ 18 at ne
+  by_cases small : m ≤ 17
+  · exact degree_eleven_residual G ht hn v dv (Or.inl small)
+  by_cases nineteen : m=19
+  · exact degree_eleven_all_nineteen G ht hn v dv nineteen
+  exact degree_eleven_residual_ge_twenty G ht hn v dv (show 20 ≤ m by omega)
+
 end DenseNeighborhoodCut
 
 #print axioms DenseNeighborhoodCut.neighborhood_identity
@@ -2999,3 +3204,6 @@ end DenseNeighborhoodCut
 #print axioms DenseNeighborhoodCut.degree_eleven_nineteen_cover
 
 #print axioms DenseNeighborhoodCut.degree_eleven_nineteen_patterns
+
+#print axioms DenseNeighborhoodCut.degree_eleven_all_nineteen
+#print axioms DenseNeighborhoodCut.degree_eleven_except_eighteen
