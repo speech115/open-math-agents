@@ -1,3 +1,5 @@
+import Mathlib.Combinatorics.SimpleGraph.FiveWheelLike
+import Mathlib.Combinatorics.SimpleGraph.Bipartite
 import Mathlib.Combinatorics.SimpleGraph.Clique
 import Mathlib.Combinatorics.SimpleGraph.DegreeSum
 import Mathlib.Algebra.BigOperators.Ring.Finset
@@ -695,7 +697,7 @@ private theorem equal_of_neighbor_subset
   exact neighbor_independent G sat.prop a y v hy (sub ((G.mem_neighborFinset _ _).mpr xv)) yv
 
 private theorem root_switch_91 (S T : Finset V) (ind : Independent G S) (it : Independent G T)
-    (outside : T ⊆ Sᶜ) (scores : (∑ x ∈ S, G.degree x) = 72) (mass : G.edgeFinset.card = 91)
+    (outside : T ⊆ Sᶜ) (scores : (∑ x ∈ S, G.degree x) = 72) (mass : G.edgeFinset.card ≤ 91)
     (bad : ¬ ∃ c : V → Bool, lossOn G univ c ≤ 34) :
     2 * (∑ x ∈ T, G.degree x) ≤ 3 + 4 * (∑ x ∈ T, (mask G S x).card) := by
   classical
@@ -703,7 +705,7 @@ private theorem root_switch_91 (S T : Finset V) (ind : Independent G S) (it : In
   have eq := transfer G S T dis ind it
   have fails : 34 < lossOn G univ (fun x => decide (x ∈ S ∪ T)) := by
     by_contra! yes; exact bad ⟨_,yes⟩
-  rw [mass,scores] at eq
+  rw [scores] at eq
   omega
 
 /-- If all nine neighbors have degree eight and the whole graph has
@@ -711,7 +713,7 @@ minimum degree eight, the root belongs to a twin class of size three or
 four. Other vertices outside its neighborhood meet it in four or five
 vertices. Saturation is needed to turn containment into equality. -/
 private theorem root_twins_91 (sat : Maximal (fun K : SimpleGraph V => K.CliqueFree 3) G)
-    (order : Fintype.card V = 22) (minD : ∀ x, 8 ≤ G.degree x) (mass : G.edgeFinset.card = 91)
+    (order : Fintype.card V = 22) (minD : ∀ x, 8 ≤ G.degree x) (mass : G.edgeFinset.card ≤ 91)
     (bad : ¬ ∃ c : V → Bool, lossOn G univ c ≤ 34) (a : V) (d : G.degree a = 9)
     (low : ∀ x ∈ G.neighborFinset a, G.degree x = 8) :
     let S := G.neighborFinset a
@@ -825,7 +827,7 @@ theorem six_nines_91 (sat : Maximal (fun K : SimpleGraph V => K.CliqueFree 3) G)
   have classes {a} (ha : a ∈ A) : (3 ≤ (twins a).card ∧ (twins a).card ≤ 4) ∧
       ∀ x ∉ G.neighborFinset a, 4 ≤ (mask G (G.neighborFinset a) x).card ∧
         (G.neighborFinset x ≠ G.neighborFinset a → (mask G (G.neighborFinset a) x).card ≤ 5) := by
-    have h := root_twins_91 G sat order minD mass bad a (da a ha) (fun x hx => db x (low ha hx))
+    have h := root_twins_91 G sat order minD mass.le bad a (da a ha) (fun x hx => db x (low ha hx))
     have same : (G.neighborFinset a)ᶜ.filter (fun x => G.neighborFinset x = G.neighborFinset a) = twins a := by
       ext x
       simp only [twins,mem_filter,mem_compl]
@@ -866,7 +868,7 @@ theorem six_nines_91 (sat : Maximal (fun K : SimpleGraph V => K.CliqueFree 3) G)
   have subsetA : ({i,j} : Finset V) ⊆ A := subsetB.trans (filter_subset _ _)
   have independentPair : Independent G {i,j} := fun x hx y hy => ia x (subsetA hx) y (subsetA hy)
   have overlap := root_switch_91 G S {i,j} indS independentPair
-    (fun x hx => mem_compl.mpr (outside x (subsetA hx))) score mass bad
+    (fun x hx => mem_compl.mpr (outside x (subsetA hx))) score mass.le bad
   have sumP (v) (hv : v ∈ twins b) : (mask G S v).card = (T ∩ S).card := by
     rw [mask,(mem_filter.mp hv).2]
   simp only [sum_pair ij,da i (mem_filter.mp ih).1,da j (mem_filter.mp jh).1,
@@ -1005,13 +1007,13 @@ theorem only_seven_91 (sat : Maximal (fun K : SimpleGraph V => K.CliqueFree 3) G
 /-- A high vertex has at least three twins counting itself even when its
 neighborhood may contain the unique degree-seven vertex. -/
 private theorem exceptional_root (sat : Maximal (fun K : SimpleGraph V => K.CliqueFree 3) G)
-    (order : Fintype.card V = 22) (mass : G.edgeFinset.card = 91)
+    (order : Fintype.card V = 22) (mass : G.edgeFinset.card ≤ 91)
     (bad : ¬ ∃ c : V → Bool, lossOn G univ c ≤ 34) (e a : V)
     (de : G.degree e = 7) (regular : ∀ x, x ≠ e → 8 ≤ G.degree x)
     (da : G.degree a = 9) (near : ∀ x ∈ G.neighborFinset a, x ≠ e → G.degree x = 8) :
     let S := G.neighborFinset a
     let C := Sᶜ.filter fun x => G.neighborFinset x = S
-    3 ≤ C.card ∧ C.card ≤ 5 ∧ ∀ x ∈ Sᶜ, G.neighborFinset x ≠ S → (mask G S x).card ≤ 5 := by
+    3 ≤ C.card ∧ C.card ≤ 4 ∧ ∀ x ∈ Sᶜ, G.neighborFinset x ≠ S → (mask G S x).card ≤ 5 := by
   classical
   intro S C
   let n (x : V) := (mask G S x).card
@@ -1048,7 +1050,6 @@ private theorem exceptional_root (sat : Maximal (fun K : SimpleGraph V => K.Cliq
     have dis : Disjoint S T := Finset.disjoint_left.mpr fun x hx hy => (mem_compl.mp (sub hy)) hx
     have eq := transfer G S T dis ind it
     have fail : 34 < lossOn G univ (fun x => decide (x ∈ S ∪ T)) := by by_contra! h; exact bad ⟨_,h⟩
-    rw [mass] at eq
     dsimp only [w,n]
     omega
   have one (x) (hx : x ∈ Sᶜ) : 2 * (w + G.degree x) ≤ 147 + 4*n x := by
@@ -1109,13 +1110,22 @@ private theorem exceptional_root (sat : Maximal (fun K : SimpleGraph V => K.Cliq
   simp only [sum_add_distrib,total,sum_boole,Nat.cast_id,sum_ite,sum_const,Nat.nsmul_eq_mul,
     mul_zero,add_zero,thirteen] at tally
   change w + L.card ≤ 13*5 + C.card*4 at tally
-  have lb (x) (hx : x ∈ Sᶜ) : 3 + (if G.neighborFinset x = S then 6 else 0) ≤ n x := by
+  let B := Sᶜ.filter fun x => n x = 3
+  have fewSmall : B.card ≤ 2 := by
+    by_contra! big
+    obtain ⟨x,y,z,hx,hy,hz,xy,xz,yz⟩ := two_lt_card_iff.mp big
+    have edge {i j : V} (hi : i ∈ B) (hj : j ∈ B) (ne : i ≠ j) : G.Adj i j :=
+      smallAdj (mem_filter.mp hi).1 (mem_filter.mp hj).1 ne (mem_filter.mp hi).2 (mem_filter.mp hj).2
+    exact sat.prop _ (SimpleGraph.is3Clique_triple_iff.mpr ⟨edge hx hy xy,edge hx hz xz,edge hy hz yz⟩)
+  have lb (x) (hx : x ∈ Sᶜ) : 4 + (if G.neighborFinset x = S then 5 else 0) ≤
+      n x + (if n x = 3 then 1 else 0) := by
     by_cases same : G.neighborFinset x = S
     · simp [same,nn x same]
-    · simpa [same] using lower x hx
+    · have := lower x hx; simp only [if_neg same]; split <;> omega
   have count := sum_le_sum lb
-  simp only [sum_add_distrib,total,sum_ite,sum_const,Nat.nsmul_eq_mul,thirteen,mul_zero,add_zero] at count
-  change 13*3 + C.card*6 ≤ w at count
+  simp only [sum_add_distrib,total,sum_boole,Nat.cast_id,sum_ite,sum_const,Nat.nsmul_eq_mul,
+    thirteen,mul_zero,add_zero] at count
+  change 13*4 + C.card*5 ≤ w + B.card at count
   have three : 3 ≤ C.card := by
     by_contra! few
     let M := insert e (L ∪ C)
@@ -1166,10 +1176,10 @@ private theorem seven_classes (sat : Maximal (fun K : SimpleGraph V => K.CliqueF
     by_cases h : x ∈ A
     · rw [(da x).mp h]; decide
     · rw [db x (mem_compl.mpr h) ne]
-  have classes {a} (ha : a ∈ A) : (3 ≤ (twins a).card ∧ (twins a).card ≤ 5) ∧
+  have classes {a} (ha : a ∈ A) : (3 ≤ (twins a).card ∧ (twins a).card ≤ 4) ∧
       ∀ x ∉ G.neighborFinset a, G.neighborFinset x ≠ G.neighborFinset a →
         (mask G (G.neighborFinset a) x).card ≤ 5 := by
-    obtain ⟨lo,hi,prop⟩ := exceptional_root G sat order mass bad e a de regular ((da a).mp ha)
+    obtain ⟨lo,hi,prop⟩ := exceptional_root G sat order mass.le bad e a de regular ((da a).mp ha)
       (fun x hx ne => db x (low ha hx) ne)
     have eq : (G.neighborFinset a)ᶜ.filter (fun x => G.neighborFinset x = G.neighborFinset a) = twins a := by
       ext x
@@ -1569,6 +1579,201 @@ theorem frontier_90 (ht : G.CliqueFree 3) (order : Fintype.card V = 22)
   change (∑ x ∈ Aᶜ, (8 - G.degree x)) + 2 * G.edgeFinset.card = 176 + A.card at h
   omega
 
+private theorem high_twins_eq {A : Finset V} (ia : Independent G A)
+    (da : ∀ x, x ∈ A ↔ G.degree x = 9) {a : V} (ha : a ∈ A) :
+    (G.neighborFinset a)ᶜ.filter (fun x => G.neighborFinset x = G.neighborFinset a) =
+      A.filter (fun x => G.neighborFinset x = G.neighborFinset a) := by
+  ext x
+  simp only [mem_filter,mem_compl]
+  constructor
+  · rintro ⟨_,e⟩
+    exact ⟨(da x).mpr (by simpa only [G.card_neighborFinset_eq_degree,(da a).mp ha] using congrArg Finset.card e),e⟩
+  · rintro ⟨hx,e⟩
+    exact ⟨fun h => ia a ha x hx ((G.mem_neighborFinset _ _).mp h),e⟩
+
+/-- Two disjoint twin classes of size at least three cannot fit among five vertices. -/
+private theorem one_class {A : Finset V} (small : A.card ≤ 5)
+    (size : ∀ a ∈ A, 3 ≤ (A.filter fun x => G.neighborFinset x = G.neighborFinset a).card)
+    {a : V} (ha : a ∈ A) {b : V} (hb : b ∈ A) : G.neighborFinset b = G.neighborFinset a := by
+  by_contra no
+  let C (r : V) := A.filter fun x => G.neighborFinset x = G.neighborFinset r
+  have dis : Disjoint (C a) (C b) := disjoint_left.mpr fun x hx hy =>
+    no ((mem_filter.mp hy).2.symm.trans (mem_filter.mp hx).2)
+  have h := card_le_card (show C a ∪ C b ⊆ A from union_subset (filter_subset _ _) (filter_subset _ _))
+  rw [card_union_of_disjoint dis] at h
+  have pa : 3 ≤ (C a).card := size a ha
+  have pb : 3 ≤ (C b).card := size b hb
+  omega
+
+/-- A triangle-free four-regular graph on nine vertices would be bipartite
+by the Andrásfai–Erdős–Sós bound. Its eighteen edges cannot be the sum of
+the degrees in one bipartition class. -/
+private theorem no_four_regular_nine (ht : G.CliqueFree 3) (T : Finset V) (nine : T.card = 9)
+    (reg : ∀ x ∈ T, (mask G T x).card = 4) : False := by
+  classical
+  let H := G.induce (T : Set V)
+  have ht' : H.CliqueFree 3 := by
+    intro s hs
+    obtain ⟨x,y,z,xy,xz,yz,_⟩ := SimpleGraph.is3Clique_iff.mp hs
+    exact ht _ (SimpleGraph.is3Clique_triple_iff.mpr
+      (show G.Adj x.val y.val ∧ G.Adj x.val z.val ∧ G.Adj y.val z.val from ⟨xy,xz,yz⟩))
+  have ord : Fintype.card (T : Set V) = 9 := by rw [← Set.toFinset_card]; simpa using nine
+  let : Nonempty (T : Set V) := Fintype.card_pos_iff.mp (by omega)
+  have four (x : (T : Set V)) : H.degree x = 4 := by
+    let emb := Function.Embedding.subtype (· ∈ (T : Set V))
+    have mapped : (H.neighborFinset x).map emb = mask G T x := by
+      ext z
+      constructor
+      · intro h
+        obtain ⟨y,hy,rfl⟩ := mem_map.mp h
+        exact mem_inter.mpr ⟨(G.mem_neighborFinset _ _).mpr ((H.mem_neighborFinset _ _).mp hy),y.prop⟩
+      · intro h
+        obtain ⟨nz,tz⟩ := mem_inter.mp h
+        exact mem_map.mpr ⟨⟨z,tz⟩,(H.mem_neighborFinset _ _).mpr ((G.mem_neighborFinset _ _).mp nz),rfl⟩
+    have eq := congrArg Finset.card mapped
+    simpa only [card_map,H.card_neighborFinset_eq_degree,reg x x.prop] using eq
+  have hm := H.le_minDegree_of_forall_le_degree 4 (fun x => (four x).ge)
+  have hc : H.IsBipartite := SimpleGraph.colorable_of_cliqueFree_lt_minDegree ht' (by rw [ord]; exact hm)
+  obtain ⟨s,t,bi⟩ := hc.exists_isBipartiteWith
+  have hf : H.IsBipartiteWith (s.toFinset : Finset (T : Set V)) (t.toFinset : Finset (T : Set V)) := by simpa using bi
+  have side := SimpleGraph.isBipartiteWith_sum_degrees_eq_card_edges hf
+  have twice := H.sum_degrees_eq_twice_card_edges
+  simp only [four,sum_const,card_univ,ord,Nat.nsmul_eq_mul] at side twice
+  omega
+
+/-- At ninety edges and exactly four degree-nine vertices, saturation forces
+either a seventeen-deletion cut or a four-regular triangle-free graph on nine vertices. -/
+theorem four_nines_90 (sat : Maximal (fun K : SimpleGraph V => K.CliqueFree 3) G)
+    (order : Fintype.card V = 22) (cap : ∀ x, G.degree x ≤ 9) (mass : G.edgeFinset.card = 90)
+    (four : (univ.filter (fun x => G.degree x = 9)).card = 4) :
+    ∃ c : V → Bool, (∑ x, ∑ y, if G.Adj x y ∧ c x = c y then (1:ℕ) else 0) ≤ 34 := by
+  classical
+  change ∃ c : V → Bool, lossOn G univ c ≤ 34
+  by_contra bad
+  let A := univ.filter (fun x => G.degree x = 9)
+  change A.card = 4 at four
+  have da (x : V) : x ∈ A ↔ G.degree x = 9 := by simp [A]
+  have ia : Independent G A := (obstruction_profile G sat.prop order cap bad).1
+  have slack := (frontier_90 G sat.prop order cap mass bad).2.2
+  change (∑ x ∈ Aᶜ, (8 - G.degree x)) + 4 = A.card at slack
+  have db (x) (hx : x ∈ Aᶜ) : G.degree x = 8 := by
+    have h := single_le_sum (f := fun y => 8 - G.degree y) (fun _ _ => Nat.zero_le _) hx
+    have ne := mt (da x).mpr (mem_compl.mp hx); have := cap x; omega
+  have minD (x) : 8 ≤ G.degree x := by
+    by_cases hx : x ∈ A
+    · rw [(da x).mp hx]; decide
+    · rw [db x (mem_compl.mpr hx)]
+  have low {a} (ha : a ∈ A) : G.neighborFinset a ⊆ Aᶜ := fun x hx => mem_compl.mpr fun h =>
+    ia a ha x h ((G.mem_neighborFinset _ _).mp hx)
+  have root {a} (ha : a ∈ A) := root_twins_91 G sat order minD (by omega) bad a ((da a).mp ha)
+    (fun x hx => db x (low ha hx))
+  have classes (a) (ha : a ∈ A) : 3 ≤ (A.filter fun x => G.neighborFinset x = G.neighborFinset a).card := by
+    rw [← high_twins_eq G ia da ha]; exact (root ha).1.1
+  obtain ⟨a,ha⟩ := card_pos.mp (show 0 < A.card by omega)
+  let S := G.neighborFinset a
+  let T := Sᶜ \ A
+  have same {x} (hx : x ∈ A) : G.neighborFinset x = S := one_class G (by omega) classes ha hx
+  have ns : S.card = 9 := (G.card_neighborFinset_eq_degree a).trans ((da a).mp ha)
+  have sub : A ⊆ Sᶜ := fun x hx => mem_compl.mpr fun h => (mem_compl.mp (low ha h)) hx
+  have nine : T.card = 9 := by rw [show T.card = Sᶜ.card - A.card from card_sdiff_of_subset sub,card_compl,order,ns,four]
+  have minFour (x) (hx : x ∈ T) : 4 ≤ (mask G S x).card := ((root ha).2 x (mem_sdiff.mp hx).1).1
+  have F (x) (hx : x ∈ S) : (mask G Sᶜ x).card = 8 := by
+    have out : G.neighborFinset x ⊆ Sᶜ := fun y hy => mem_compl.mpr fun h =>
+      neighbor_independent G sat.prop a x y hx h ((G.mem_neighborFinset _ _).mp hy)
+    simpa [mask,inter_eq_left.mpr out] using db x (low ha hx)
+  have total := internal_sum G Sᶜ S
+  rw [sum_congr rfl F,sum_const,ns,Nat.nsmul_eq_mul] at total
+  have eq := sum_sdiff sub (f := fun x => (mask G S x).card)
+  have high (x) (hx : x ∈ A) : (mask G S x).card = 9 := by simp [mask,same hx,ns]
+  rw [sum_congr rfl high,sum_const,four,Nat.nsmul_eq_mul,total] at eq
+  change (∑ x ∈ T, (mask G S x).card) + 4*9 = 9*8 at eq
+  have exactly (x) (hx : x ∈ T) : (mask G S x).card = 4 := by
+    have other := sum_le_sum (s := T.erase x) (fun y hy => minFour y (mem_of_mem_erase hy))
+    have split := sum_erase_add T (fun y => (mask G S y).card) hx
+    simp only [sum_const,card_erase_of_mem hx,nine,Nat.nsmul_eq_mul] at other
+    have := minFour x hx; omega
+  apply no_four_regular_nine G sat.prop T nine
+  intro x hx
+  have hs := mem_sdiff.mp hx
+  have part : G.neighborFinset x ⊆ S ∪ T := by
+    intro y hy
+    by_cases ys : y ∈ S
+    · exact mem_union_left _ ys
+    · refine mem_union_right _ (mem_sdiff.mpr ⟨mem_compl.mpr ys,fun ya => ?_⟩)
+      have rev := (G.mem_neighborFinset _ _).mpr ((G.mem_neighborFinset _ _).mp hy).symm
+      rw [same ya] at rev; exact (mem_compl.mp hs.1) rev
+  have dis : Disjoint S T := disjoint_left.mpr fun y hy h => (mem_compl.mp (mem_sdiff.mp h).1) hy
+  have split := mask_add G x S T dis
+  have full : (mask G (S ∪ T) x).card = G.degree x := by simp [mask,inter_eq_left.mpr part]
+  rw [full,db x (mem_compl.mpr hs.2),exactly x hx] at split
+  omega
+
+/-- With five degree-nine vertices a failure would produce just one twin class
+among them, but every such class has size at most four. -/
+theorem five_nines_90 (sat : Maximal (fun K : SimpleGraph V => K.CliqueFree 3) G)
+    (order : Fintype.card V = 22) (cap : ∀ x, G.degree x ≤ 9) (mass : G.edgeFinset.card = 90)
+    (five : (univ.filter (fun x => G.degree x = 9)).card = 5) :
+    ∃ c : V → Bool, (∑ x, ∑ y, if G.Adj x y ∧ c x = c y then (1:ℕ) else 0) ≤ 34 := by
+  classical
+  change ∃ c : V → Bool, lossOn G univ c ≤ 34
+  by_contra bad
+  let A := univ.filter (fun x => G.degree x = 9)
+  change A.card = 5 at five
+  have da (x : V) : x ∈ A ↔ G.degree x = 9 := by simp [A]
+  have ia : Independent G A := (obstruction_profile G sat.prop order cap bad).1
+  have slack := (frontier_90 G sat.prop order cap mass bad).2.2
+  change (∑ x ∈ Aᶜ, (8 - G.degree x)) + 4 = A.card at slack
+  have low (x) (hx : x ∈ Aᶜ) : G.degree x = 7 ∨ G.degree x = 8 := by
+    have bound := cap x
+    have ne := mt (da x).mpr (mem_compl.mp hx)
+    have one := single_le_sum (f := fun y => 8 - G.degree y) (fun _ _ => Nat.zero_le _) hx
+    omega
+  have each (x) (hx : x ∈ Aᶜ) : 8 - G.degree x = if G.degree x = 7 then 1 else 0 := by
+    rcases low x hx with h|h <;> simp [h]
+  have count := sum_congr rfl each
+  simp only [sum_boole,Nat.cast_id] at count
+  obtain ⟨e,he⟩ := card_eq_one.mp (show (Aᶜ.filter fun x => G.degree x = 7).card = 1 by omega)
+  have emem : e ∈ Aᶜ.filter (fun x => G.degree x = 7) := he ▸ mem_singleton_self e
+  have de := (mem_filter.mp emem).2
+  have db (x) (hx : x ∈ Aᶜ) (ne : x ≠ e) : G.degree x = 8 := by
+    apply (low x hx).resolve_left
+    intro seven
+    have ex : x ∈ Aᶜ.filter (fun x => G.degree x = 7) := mem_filter.mpr ⟨hx,seven⟩
+    rw [he,mem_singleton] at ex; exact ne ex
+  have regular (x) (ne : x ≠ e) : 8 ≤ G.degree x := by
+    by_cases hx : x ∈ A
+    · rw [(da x).mp hx]; decide
+    · rw [db x (mem_compl.mpr hx) ne]
+  have sizes (a) (ha : a ∈ A) :
+      let C := A.filter (fun x => G.neighborFinset x = G.neighborFinset a)
+      3 ≤ C.card ∧ C.card ≤ 4 := by
+    obtain ⟨lo,hi,_⟩ := exceptional_root G sat order (by omega) bad e a de regular ((da a).mp ha)
+      (fun x hx ne => db x (mem_compl.mpr fun ax => ia a ha x ax ((G.mem_neighborFinset _ _).mp hx)) ne)
+    rw [high_twins_eq G ia da ha] at lo hi
+    exact ⟨lo,hi⟩
+  obtain ⟨a,ha⟩ := card_pos.mp (show 0 < A.card by omega)
+  have same {b} (hb : b ∈ A) : G.neighborFinset b = G.neighborFinset a :=
+    one_class G (show A.card ≤ 5 by omega) (fun x hx => (sizes x hx).1) ha hb
+  have all : A.filter (fun x => G.neighborFinset x = G.neighborFinset a) = A :=
+    filter_true_of_mem (fun x hx => same hx)
+  have hi := (sizes a ha).2
+  rw [all,five] at hi
+  omega
+
+/-- The only degree-nine counts left at ninety edges are six, seven and eight. -/
+theorem remaining_nines_90 (sat : Maximal (fun K : SimpleGraph V => K.CliqueFree 3) G)
+    (order : Fintype.card V = 22) (cap : ∀ x, G.degree x ≤ 9) (mass : G.edgeFinset.card = 90)
+    (bad : ¬ ∃ c : V → Bool, lossOn G univ c ≤ 34) :
+    let A := univ.filter (fun x => G.degree x = 9)
+    6 ≤ A.card ∧ A.card ≤ 8 ∧ (∑ x ∈ Aᶜ, (8 - G.degree x)) + 4 = A.card := by
+  classical
+  intro A
+  obtain ⟨lo,hi,deficit⟩ := frontier_90 G sat.prop order cap mass bad
+  change 4 ≤ A.card at lo
+  have noFour : A.card ≠ 4 := fun h => bad (four_nines_90 G sat order cap mass h)
+  have noFive : A.card ≠ 5 := fun h => bad (five_nines_90 G sat order cap mass h)
+  exact ⟨by omega,hi,deficit⟩
+
 #print axioms extend_cut
 #print axioms adjacent_nines
 #print axioms obstruction_profile
@@ -1580,4 +1785,7 @@ theorem frontier_90 (ht : G.CliqueFree 3) (order : Fintype.card V = 22)
 #print axioms maximal_degree_nine_91
 #print axioms degree_nine_from_91
 #print axioms frontier_90
+#print axioms four_nines_90
+#print axioms five_nines_90
+#print axioms remaining_nines_90
 end Erdos23AdjacentNine
