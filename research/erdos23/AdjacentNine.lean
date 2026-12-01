@@ -13294,7 +13294,7 @@ theorem five_nines_three_types_cut_87 (ht : G.CliqueFree 3) (order : Fintype.car
 #print axioms five_nines_three_types_cut_87
 
 /-- The two high twin classes, their neighborhoods and the remaining vertices.
-The high classes have sizes three and two, respectively. -/
+The first twin class has size three. The second has size two in the five-high case and three in the six-high case. -/
 structure FiveHighParts (V : Type*) where
   S : Finset V
   R : Finset V
@@ -13313,7 +13313,7 @@ noncomputable def A := B.C∪B.D
 noncomputable def K := (B.W∪B.A)ᶜ
 
 /-- Facts certifying that the four sets come from the high vertices of G. -/
-structure Valid : Prop where
+structure Valid (second : ℕ := 2) : Prop where
   independentS : ∀ x∈B.S, ∀ y∈B.S, ¬G.Adj x y
   independentR : ∀ x∈B.R, ∀ y∈B.R, ¬G.Adj x y
   separate : Disjoint B.W B.A
@@ -13321,7 +13321,7 @@ structure Valid : Prop where
   twinsC : ∀ x∈B.C, G.neighborFinset x=B.S
   twinsD : ∀ x∈B.D, G.neighborFinset x=B.R
   sizeC : B.C.card=3
-  sizeD : B.D.card=2
+  sizeD : B.D.card=second
   sizeS : B.S.card=9
   sizeR : B.R.card=9
   overlap : B.F.card=4 ∨ B.F.card=5
@@ -13344,25 +13344,25 @@ private theorem rows (x : V) : (mask G B.W x).card=(mask G B.F x).card+(mask G B
   have s := mask_add G x B.F B.P B.fp; rw [B.splitS] at s
   have w := mask_add G x B.S B.Q B.sq; rwa [B.splitW,s] at w
 
-private theorem high_neighbors (v : B.Valid G) (x) (hx : x∈B.A) : G.neighborFinset x⊆B.W := by
+private theorem high_neighbors {second : ℕ} (v : B.Valid G second) (x) (hx : x∈B.A) : G.neighborFinset x⊆B.W := by
   rcases mem_union.mp hx with h|h
   · rw [v.twinsC x h]; exact subset_union_left
   · rw [v.twinsD x h]; exact subset_union_right
 
-private theorem noHigh (v : B.Valid G) (x) (hx : x∈B.A) (y) (hy : y∉B.W) : ¬G.Adj x y :=
+private theorem noHigh {second : ℕ} (v : B.Valid G second) (x) (hx : x∈B.A) (y) (hy : y∉B.W) : ¬G.Adj x y :=
   fun adj => hy (B.high_neighbors G v x hx ((G.mem_neighborFinset _ _).mpr adj))
 
-private theorem independentA (v : B.Valid G) : Independent G B.A := fun x hx y hy =>
+private theorem independentA {second : ℕ} (v : B.Valid G second) : Independent G B.A := fun x hx y hy =>
   B.noHigh G v x hx y (Finset.disjoint_right.mp v.separate hy)
 
 /-- Ordered cost of a coloring that is constant on each of the five large
 sets. The coloring on K is arbitrary. The P color is fixed to false. -/
-noncomputable def score (f q u v : Bool) (k : V → Bool) : ℕ :=
+noncomputable def score (f q u v : Bool) (k : V → Bool) (second : ℕ := 2) : ℕ :=
   let same (b d : Bool) : ℕ := if b=d then 1 else 0
   let e := ∑ z∈B.Q, (G.neighborFinset z∩B.P).card
   lossOn G B.K k+2*(same q false*e+
     3*(same u f*B.F.card+same u false*B.P.card)+
-    2*(same v f*B.F.card+same v q*B.Q.card)+
+    second*(same v f*B.F.card+same v q*B.Q.card)+
     ∑ z∈B.K, (same (k z) f*(G.neighborFinset z∩B.F).card+
       same (k z) false*(G.neighborFinset z∩B.P).card+same (k z) q*(G.neighborFinset z∩B.Q).card))
 
@@ -13383,8 +13383,8 @@ private theorem independent_loss (I : Finset V) (ind : Independent G I) (color :
   sum_eq_zero fun x hx => sum_eq_zero fun y hy => by simp [mono,ind x hx y hy]
 
 /-- Every numerical score is attained by an actual coloring of the graph. -/
-theorem realize (ok : B.Valid G) (f q u v : Bool) (k : V → Bool) :
-    ∃ color : V → Bool, lossOn G univ color=B.score G f q u v k := by
+theorem realize {second : ℕ} (ok : B.Valid G second) (f q u v : Bool) (k : V → Bool) :
+    ∃ color : V → Bool, lossOn G univ color=B.score G f q u v k second := by
   classical
   let same (b d : Bool) : ℕ := if b=d then 1 else 0
   let color (x : V) := if x∈B.S then (if x∈B.R then f else false)
@@ -13450,7 +13450,7 @@ theorem realize (ok : B.Valid G) (f q u v : Bool) (k : V → Bool) :
   rw [sum_congr rfl kr] at final
   refine ⟨color,?_⟩
   unfold score; change lossOn G univ color=lossOn G B.K k+2*(same q false*(∑ z∈B.Q, (mask G B.P z).card)+
-    3*(same u f*B.F.card+same u false*B.P.card)+2*(same v f*B.F.card+same v q*B.Q.card)+
+    3*(same u f*B.F.card+same u false*B.P.card)+second*(same v f*B.F.card+same v q*B.Q.card)+
     ∑ z∈B.K, (same (k z) f*(mask G B.F z).card+same (k z) false*(mask G B.P z).card+same (k z) q*(mask G B.Q z).card))
   omega
 
@@ -13489,18 +13489,18 @@ noncomputable def crossEdges := ∑ z∈B.Q, attachments G B.P z
 noncomputable def deficit (T : Finset V) := ∑ z∈T, (8-G.degree z)
 
 /-- Necessary arithmetic conditions on the profile of an 87-edge obstruction. -/
-structure Admissible : Prop where
+structure Admissible (second : ℕ := 2) : Prop where
   side : B.P.card+B.F.card=9
   otherSide : B.Q.card=B.P.card
-  remainder : B.K.card+1=B.F.card
-  totalDeficit : deficit G B.F+deficit G B.P+deficit G B.Q+deficit G B.K=7
-  commonDegree : deficit G B.F+(∑ z∈B.K, attachments G B.F z)=3*B.F.card
+  remainder : B.K.card+(second-1)=B.F.card
+  totalDeficit : deficit G B.F+deficit G B.P+deficit G B.Q+deficit G B.K=5+second
+  commonDegree : deficit G B.F+(∑ z∈B.K, attachments G B.F z)=(5-second)*B.F.card
   leftDegree : deficit G B.P+B.crossEdges G+(∑ z∈B.K, attachments G B.P z)=5*B.P.card
-  rightDegree : deficit G B.Q+B.crossEdges G+(∑ z∈B.K, attachments G B.Q z)=6*B.Q.card
+  rightDegree : deficit G B.Q+B.crossEdges G+(∑ z∈B.K, attachments G B.Q z)=(8-second)*B.Q.card
   localDegree : ∀ z∈B.K, 8-G.degree z+attachments G B.F z+attachments G B.P z+attachments G B.Q z+attachments G B.K z=8
-  edgeBalance : 2*B.crossEdges G+16*B.F.card=100+(∑ z∈B.K, attachments G B.K z)+2*deficit G B.K
-  leftBudget : deficit G B.P+deficit G B.K+3*(9-2*B.F.card)≤4
-  rightBudget : deficit G B.Q+deficit G B.K+2*(9-2*B.F.card)≤4
+  edgeBalance : 2*B.crossEdges G+16*B.F.card=(104-2*second)+(∑ z∈B.K, attachments G B.K z)+2*deficit G B.K
+  leftBudget : deficit G B.P+deficit G B.K+3*(9-2*B.F.card)≤2+second
+  rightBudget : deficit G B.Q+deficit G B.K+second*(9-2*B.F.card)≤2+second
   dense : 4*B.P.card≤B.crossEdges G+2
   missing : ∀ x, B.crossEdges G+attachments G B.P x*attachments G B.Q x≤B.P.card*B.Q.card
   alongEdge : ∀ x y, G.Adj x y →
@@ -13542,10 +13542,10 @@ private theorem missing_cross (ht : G.CliqueFree 3) (x : V) :
     rw [mul_comm B.Q.card] at w; exact w
 
 /-- The degree and rectangle constraints used by the finite cut search
-hold for every actual five-high obstruction. -/
-theorem admissible (ok : B.Valid G) (ht : G.CliqueFree 3) (order : Fintype.card V=22)
+hold for obstructions with two or three vertices in the second twin class. -/
+theorem admissibleFor {second : ℕ} (sizes : second=2 ∨ second=3) (ok : B.Valid G second) (ht : G.CliqueFree 3) (order : Fintype.card V=22)
     (mass : G.edgeFinset.card=87) (cap : ∀ x, G.degree x≤9)
-    (bad : ¬∃ c : V → Bool, lossOn G univ c≤34) : B.Admissible G := by
+    (bad : ¬∃ c : V → Bool, lossOn G univ c≤34) : B.Admissible G second := by
   classical
   let n (T : Finset V) (x : V) := attachments G T x
   let δ (x : V) := 8-G.degree x
@@ -13556,11 +13556,11 @@ theorem admissible (ok : B.Valid G) (ht : G.CliqueFree 3) (order : Fintype.card 
   have whole : (B.W∪B.A)∪B.K=univ := union_compl _
   have sepK : Disjoint (B.W∪B.A) B.K := disjoint_compl_right
   have asize := card_union_of_disjoint ok.different
-  rw [ok.sizeC,ok.sizeD] at asize; change B.A.card=5 at asize
+  rw [ok.sizeC,ok.sizeD] at asize; change B.A.card=3+second at asize
   have pc := congrArg card B.splitS; rw [card_union_of_disjoint B.fp,ok.sizeS] at pc
   have qc := congrArg card B.splitR; rw [card_union_of_disjoint B.fq,ok.sizeR] at qc
   change m+B.P.card=9 at pc; change m+B.Q.card=9 at qc
-  have kc : B.K.card+1=m := by
+  have kc : B.K.card+(second-1)=m := by
     have w := card_union_add_card_inter B.S B.R; rw [ok.sizeS,ok.sizeR] at w; change B.W.card+m=18 at w
     have sz := card_le_univ (B.W∪B.A); rw [order,card_union_of_disjoint sep] at sz
     dsimp only [K]; rw [card_compl,order,card_union_of_disjoint sep]; omega
@@ -13587,7 +13587,7 @@ theorem admissible (ok : B.Valid G) (ht : G.CliqueFree 3) (order : Fintype.card 
     change (mask G B.D x).card=_
     by_cases xr : x∈B.R <;> simp [eq,xr]
   have splitDeg (x) : G.degree x=n B.F x+n B.P x+n B.Q x+n B.K x+
-      (if x∈B.S then 3 else 0)+(if x∈B.R then 2 else 0) := by
+      (if x∈B.S then 3 else 0)+(if x∈B.R then second else 0) := by
     have all := mask_add G x (B.W∪B.A) B.K sepK
     rw [whole,mask_add G x B.W B.A sep,B.rows,A,mask_add G x B.C B.D ok.different] at all
     change (mask G univ x).card=(n B.F x+n B.P x+n B.Q x)+(n B.C x+n B.D x)+n B.K x at all
@@ -13600,7 +13600,7 @@ theorem admissible (ok : B.Valid G) (ht : G.CliqueFree 3) (order : Fintype.card 
     have ne : G.degree x≠9 := fun d => hx (ok.high.symm ▸ mem_filter.mpr ⟨mem_univ _,d⟩)
     have bound := cap x; dsimp [δ]; omega
   have loW (x) (hx : x∈B.W) : δ x+G.degree x=8 := isLow x (Finset.disjoint_left.mp sep hx)
-  have fk (x) (hx : x∈B.F) : δ x+n B.K x=3 := by
+  have fk (x) (hx : x∈B.F) : δ x+n B.K x=5-second := by
     obtain ⟨xs,xr⟩ := mem_inter.mp hx
     have h := splitDeg x; rw [if_pos xs,if_pos xr] at h
     have f := zero B.F x (fun y hy => ok.independentS x xs y (mem_inter.mp hy).1)
@@ -13613,7 +13613,7 @@ theorem admissible (ok : B.Valid G) (ht : G.CliqueFree 3) (order : Fintype.card 
     have f := zero B.F x (fun y hy => ok.independentS x xs y (mem_inter.mp hy).1)
     have p := zero B.P x (fun y hy => ok.independentS x xs y (mem_sdiff.mp hy).1)
     have l := loW x (mem_union_left _ xs); omega
-  have qk (x) (hx : x∈B.Q) : δ x+n B.P x+n B.K x=6 := by
+  have qk (x) (hx : x∈B.Q) : δ x+n B.P x+n B.K x=8-second := by
     obtain ⟨xr,xs⟩ := mem_sdiff.mp hx
     have h := splitDeg x; rw [if_neg xs,if_pos xr] at h
     have f := zero B.F x (fun y hy => ok.independentR x xr y (mem_inter.mp hy).2)
@@ -13628,9 +13628,9 @@ theorem admissible (ok : B.Valid G) (ht : G.CliqueFree 3) (order : Fintype.card 
   have fsum := sum_congr rfl fk; have psum := sum_congr rfl pk; have qsum := sum_congr rfl qk; have ksum := sum_congr rfl kk
   simp only [sum_add_distrib,sum_const,Nat.nsmul_eq_mul] at fsum psum qsum ksum
   rw [switch B.F B.K] at fsum; rw [switch B.P B.Q,switch B.P B.K] at psum; rw [switch B.Q B.K] at qsum
-  change D B.F+(∑ x∈B.K, n B.F x)=m*3 at fsum
+  change D B.F+(∑ x∈B.K, n B.F x)=m*(5-second) at fsum
   change D B.P+e+(∑ x∈B.K, n B.P x)=B.P.card*5 at psum
-  change D B.Q+e+(∑ x∈B.K, n B.Q x)=B.Q.card*6 at qsum
+  change D B.Q+e+(∑ x∈B.K, n B.Q x)=B.Q.card*(8-second) at qsum
   change D B.K+_+_+_+_=B.K.card*8 at ksum
   have wholeDef := deficit_identity G order cap
   dsimp only at wholeDef
@@ -13642,9 +13642,9 @@ theorem admissible (ok : B.Valid G) (ht : G.CliqueFree 3) (order : Fintype.card 
   have compA : B.W∪B.K=B.Aᶜ := by
     ext x; simp only [K,mem_union,mem_compl]; have d : x∈B.W → x∉B.A := fun h => Finset.disjoint_left.mp sep h
     tauto
-  change D B.Aᶜ+2*87=176+5 at wholeDef
+  change D B.Aᶜ+2*87=176+(3+second) at wholeDef
   rw [← compA,add _ _ sK,allW] at wholeDef
-  have total : D B.F+D B.P+D B.Q+D B.K=7 := by omega
+  have total : D B.F+D B.P+D B.Q+D B.K=5+second := by omega
   have dense (a b : V) (ac : a∈B.C) (bd : b∈B.D) : 4*B.Q.card≤e+2 := by
     have aDeg : G.degree a=9 := (G.card_neighborFinset_eq_degree a).symm.trans ((congrArg card (ok.twinsC a ac)).trans ok.sizeS)
     have bDeg : G.degree b=9 := (G.card_neighborFinset_eq_degree b).symm.trans ((congrArg card (ok.twinsD b bd)).trans ok.sizeR)
@@ -13652,14 +13652,14 @@ theorem admissible (ok : B.Valid G) (ht : G.CliqueFree 3) (order : Fintype.card 
       intro eq; rw [ok.twinsC a ac,ok.twinsD b bd] at eq
       have sz : B.F.card=9 := by simp [F,eq,ok.sizeR]
       have o := ok.overlap; omega
-    have small : (univ.filter (fun x => G.degree x=9)).card≤6 := by rw [← ok.high,asize]; decide
+    have small : (univ.filter (fun x => G.degree x=9)).card≤6 := by rw [← ok.high,asize]; omega
     have d := (high_pair_cross_edges_87 G ht order mass cap bad small a b aDeg bDeg ne).2.2
     rw [ok.twinsC a ac,ok.twinsD b bd] at d; exact d
   obtain ⟨a,ac⟩ := card_pos.mp (show 0<B.C.card by rw [ok.sizeC]; decide)
-  obtain ⟨b,bd⟩ := card_pos.mp (show 0<B.D.card by rw [ok.sizeD]; decide)
+  obtain ⟨b,bd⟩ := card_pos.mp (show 0<B.D.card by rw [ok.sizeD]; omega)
   have budget (root : V) (high : G.degree root=9) (U : Finset V) (sub : U⊆(G.neighborFinset root)ᶜ)
       (ia : Independent G U) (degrees : ∀ z∈U, G.degree z=9) (same : ∀ z∈U, (mask G (G.neighborFinset root) z).card=m) :
-      D (G.neighborFinset root)ᶜ+1+U.card*9≤5+2*(U.card*m) := by
+      D (G.neighborFinset root)ᶜ+1+U.card*9≤3+second+2*(U.card*m) := by
     have h := high_switch_budget_87 G ht order mass cap bad root high U sub ia
     rw [← ok.high,asize,sum_congr rfl degrees,sum_congr rfl same,sum_const,sum_const,Nat.nsmul_eq_mul,Nat.nsmul_eq_mul] at h; exact h
   have high (z) (hz : z∈B.A) : G.degree z=9 := by rw [ok.high] at hz; exact (mem_filter.mp hz).2
@@ -13689,20 +13689,25 @@ theorem admissible (ok : B.Valid G) (ht : G.CliqueFree 3) (order : Fintype.card 
   have ⟨ra,rb'⟩ := budgetBase b (mem_union_right _ bd)
   rw [← ok.high,asize,ok.twinsC a ac] at sb'; rw [ok.twinsC a ac] at sa
   rw [← ok.high,asize,ok.twinsD b bd] at rb'; rw [ok.twinsD b bd] at ra
-  have ds : D B.Sᶜ≤4 := by change D B.Sᶜ+70=5+_ at sb'; omega
-  have dr : D B.Rᶜ≤4 := by change D B.Rᶜ+70=5+_ at rb'; omega
+  have ds : D B.Sᶜ≤2+second := by change D B.Sᶜ+70=(3+second)+_ at sb'; omega
+  have dr : D B.Rᶜ≤2+second := by change D B.Rᶜ+70=(3+second)+_ at rb'; omega
   have miss := B.missing_cross G ht
   have anti (x y) (xy : G.Adj x y) (T : Finset V) : n T x+n T y≤T.card := by
     have h := card_le_card (show mask G T x∪mask G T y⊆T from union_subset inter_subset_right inter_subset_right)
     rwa [card_union_of_disjoint (mask_disjoint G ht T xy)] at h
-  refine ⟨by omega,by omega,kc,total,by simpa only [Nat.mul_comm 3] using fsum,
-    by simpa only [Nat.mul_comm 5] using psum,by simpa only [Nat.mul_comm 6] using qsum,kk,?_,?_,?_,?_,fun x => (miss x).1,?_⟩
-  · change 2*e+16*m=100+(∑ x∈B.K, n B.K x)+2*D B.K
-    omega
-  · change D B.P+D B.K+3*(9-2*m)≤4; omega
-  · change D B.Q+D B.K+2*(9-2*m)≤4; omega
+  refine ⟨by omega,by omega,kc,total,by simpa only [Nat.mul_comm (5-second)] using fsum,
+    by simpa only [Nat.mul_comm 5] using psum,by simpa only [Nat.mul_comm (8-second)] using qsum,kk,?_,?_,?_,?_,fun x => (miss x).1,?_⟩
+  · change 2*e+16*m=(104-2*second)+(∑ x∈B.K, n B.K x)+2*D B.K
+    rcases sizes with rfl|rfl <;> omega
+  · change D B.P+D B.K+3*(9-2*m)≤2+second; rcases sizes with rfl|rfl <;> omega
+  · change D B.Q+D B.K+second*(9-2*m)≤2+second; rcases sizes with rfl|rfl <;> omega
   · have h := dense a b ac bd; change 4*B.P.card≤e+2; omega
   · intro x y xy; exact ⟨anti x y xy B.F,anti x y xy B.P,anti x y xy B.Q,(miss x).2 y xy⟩
+
+theorem admissible (ok : B.Valid G) (ht : G.CliqueFree 3) (order : Fintype.card V=22)
+    (mass : G.edgeFinset.card=87) (cap : ∀ x, G.degree x≤9)
+    (bad : ¬∃ c : V → Bool, lossOn G univ c≤34) : B.Admissible G :=
+  B.admissibleFor G (Or.inl rfl) ok ht order mass cap bad
 
 /-- The sum of the residual row degrees counts each induced edge twice. -/
 private theorem induced_volume (T : Finset V) :
@@ -13945,6 +13950,46 @@ theorem six_nines_three_types_cut_87 (ht : G.CliqueFree 3) (order : Fintype.card
   change 3≤(A.image N).card at types; omega
 
 #print axioms six_nines_three_types_cut_87
+
+private theorem six_parts_of_obstruction (ht : G.CliqueFree 3) (order : Fintype.card V=22)
+    (mass : G.edgeFinset.card=87) (cap : ∀ x, G.degree x≤9)
+    (six : (univ.filter (fun x => G.degree x=9)).card=6) (bad : ¬∃ c : V → Bool, lossOn G univ c≤34) :
+    ∃ B : FiveHighParts V, B.Valid G 3 := by
+  classical
+  let A := univ.filter fun x => G.degree x=9
+  let N := G.neighborFinset
+  let C (a : V) := A.filter fun b => N b=N a
+  obtain ⟨a,ha,b,hb,ne,three,two,cover,overlap⟩ := six_nines_two_classes_87 G ht order mass cap six bad
+  let B : FiveHighParts V := ⟨N a,N b,C a,C b⟩
+  have eq : B.A=A := by
+    apply Subset.antisymm (union_subset (filter_subset _ _) (filter_subset _ _))
+    intro x hx
+    exact (cover x hx).elim (fun h => mem_union_left _ (mem_filter.mpr ⟨hx,h⟩)) (fun h => mem_union_right _ (mem_filter.mpr ⟨hx,h⟩))
+  have ia := (obstruction_profile G ht order cap bad).1
+  refine ⟨B,⟨(fun x hx y hy => neighbor_independent G ht a x y hx hy),
+    (fun x hx y hy => neighbor_independent G ht b x y hx hy),?_,?_,(fun x hx => (mem_filter.mp hx).2),
+    (fun x hx => (mem_filter.mp hx).2),three,two,?_,?_,overlap,eq⟩⟩
+  · rw [eq]; exact Finset.disjoint_left.mpr fun x h hx => (mem_union.mp h).elim
+      (fun s => ia a ha x hx ((G.mem_neighborFinset _ _).mp s)) (fun r => ia b hb x hx ((G.mem_neighborFinset _ _).mp r))
+  · exact Finset.disjoint_left.mpr fun x hx hy => ne ((mem_filter.mp hx).2.symm.trans (mem_filter.mp hy).2)
+  · exact (G.card_neighborFinset_eq_degree a).trans (mem_filter.mp ha).2
+  · exact (G.card_neighborFinset_eq_degree b).trans (mem_filter.mp hb).2
+
+
+/-- A six-high counterexample yields a pair of three-vertex twin classes with
+explicit row constraints. Every candidate coloring score is attained on G. -/
+theorem six_high_profile_obstruction_87 (ht : G.CliqueFree 3) (order : Fintype.card V=22)
+    (mass : G.edgeFinset.card=87) (cap : ∀ x, G.degree x≤9)
+    (six : (univ.filter (fun x => G.degree x=9)).card=6) (bad : ¬∃ c : V → Bool, lossOn G univ c≤34) :
+    ∃ B : FiveHighParts V, B.Valid G 3 ∧ B.Admissible G 3 ∧ ∀ f q u v k, 34<B.score G f q u v k 3 := by
+  obtain ⟨B,ok⟩ := six_parts_of_obstruction G ht order mass cap six bad
+  refine ⟨B,ok,B.admissibleFor G (Or.inr rfl) ok ht order mass cap bad,?_⟩
+  intro f q u v k
+  obtain ⟨color,e⟩ := B.realize G ok f q u v k
+  by_contra! small
+  exact bad ⟨color,e.trans_le small⟩
+
+#print axioms six_high_profile_obstruction_87
 
 #print axioms extend_cut
 #print axioms adjacent_nines
