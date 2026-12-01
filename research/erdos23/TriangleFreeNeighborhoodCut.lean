@@ -351,9 +351,13 @@ instance {n t : ℕ} (adj : Fin n → Fin n → Bool)
   unfold CutCertificate
   infer_instance
 
-theorem cut_of_certificate (ht : G.CliqueFree 3) (v : V) {n t : ℕ}
-    (adj : Fin n → Fin n → Bool) (cuts : Fin t → Finset (Fin n)) (charge degree budget : ℕ)
-    (dv : G.degree v = degree) (ok : CutCertificate adj cuts charge degree budget) :
+/-- A cut family checked on a spanning subgraph also bounds attachments in
+the larger graph. Only its internal losses must be recalculated. -/
+theorem cut_of_subcertificate (ht : G.CliqueFree 3) (v : V) {n t : ℕ}
+    (base adj : Fin n → Fin n → Bool) (cuts : Fin t → Finset (Fin n)) (charge degree baseBudget budget : ℕ)
+    (dv : G.degree v = degree) (ok : CutCertificate base cuts charge degree baseBudget)
+    (sub : ∀ i j, base i j = true → adj i j = true)
+    (cost : (∑ j, modelLoss adj (cuts j)) + 2*(degree*charge) < t*(2*(budget+1))) :
     let R := (G.neighborFinset v)ᶜ.erase v
     ∀ f : Fin n ≃ R, (∀ i j, adj i j = true ↔ G.Adj (f i).val (f j).val) →
       ∃ c, loss G c ≤ 2*budget := by
@@ -372,15 +376,25 @@ theorem cut_of_certificate (ht : G.CliqueFree 3) (v : V) {n t : ℕ}
   apply cut_family_certificate G ht v e cover adj model cuts charge budget
   · intro A ind
     apply checked_charge _ _ (fun sub => familyCharge_mono cuts sub) A univ
-      (presentPairs adj) (subset_univ _) _ ok.1
+      (presentPairs base) (subset_univ _) _ ok.1
     intro pair member hi hj
     obtain ⟨i,_,row⟩ := List.mem_flatMap.mp member
     obtain ⟨j,incl,rfl⟩ := List.mem_map.mp row
     have yes := (List.mem_filter.mp incl).2
     simp only [Bool.and_eq_true] at yes
-    exact Bool.noConfusion (yes.2.symm.trans (ind i hi j hj))
+    exact Bool.noConfusion ((sub i j yes.2).symm.trans (ind i hi j hj))
   · rw [dv]
-    exact ok.2
+    exact cost
 
+theorem cut_of_certificate (ht : G.CliqueFree 3) (v : V) {n t : ℕ}
+    (adj : Fin n → Fin n → Bool) (cuts : Fin t → Finset (Fin n)) (charge degree budget : ℕ)
+    (dv : G.degree v = degree) (ok : CutCertificate adj cuts charge degree budget) :
+    let R := (G.neighborFinset v)ᶜ.erase v
+    ∀ f : Fin n ≃ R, (∀ i j, adj i j = true ↔ G.Adj (f i).val (f j).val) →
+      ∃ c, loss G c ≤ 2*budget :=
+  cut_of_subcertificate G ht v adj adj cuts charge degree budget budget dv ok
+    (fun _ _ h => h) ok.2
+
+#print axioms cut_of_subcertificate
 #print axioms cut_of_certificate
 end TriangleFreeNeighborhoodCut
