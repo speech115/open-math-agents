@@ -18869,6 +18869,304 @@ theorem adjacent_sevens_fourteen_86 (ht : G.CliqueFree 3) (order : Fintype.card 
 
 #print axioms adjacent_sevens_fourteen_86
 
+private theorem diagonal_loss (A B P Q : Finset V) (ap : Disjoint A P) (bq : Disjoint B Q)
+    (other : (A∪P)ᶜ=B∪Q) (ia : Independent G A) (ib : Independent G B)
+    (ip : Independent G P) (iq : Independent G Q) :
+    lossOn G univ (fun i => decide (i∈A∪P))=
+      2*((∑ i∈P,(mask G A i).card)+(∑ i∈Q,(mask G B i).card)) := by
+  rw [loss_by_sides,other,volume_union G A P ap,volume_union G B Q bq,
+    independent_zero G A ia,independent_zero G B ib,independent_zero G P ip,independent_zero G Q iq]
+  omega
+
+private theorem balanced_low_row (A B P Q : Finset V) (ab : Disjoint A B) (pq : Disjoint P Q)
+    (sep : Disjoint (A∪B) (P∪Q)) (allv : (A∪B)∪(P∪Q)=univ)
+    (ia : Independent G A) (ib : Independent G B) (ip : Independent G P) (iq : Independent G Q)
+    (budget : (∑ i∈P∪Q,(mask G (A∪B) i).card)=36)
+    (bad : ¬∃ c : V → Bool,lossOn G univ c≤34) (z : V) (zm : z∈A∪B) (low : G.degree z<8) :
+    (mask G P z).card≤3 := by
+  classical
+  have ap := sep.mono (show A⊆A∪B from subset_union_left) (show P⊆P∪Q from subset_union_left)
+  have aq := sep.mono (show A⊆A∪B from subset_union_left) (show Q⊆P∪Q from subset_union_right)
+  have bp := sep.mono (show B⊆A∪B from subset_union_right) (show P⊆P∪Q from subset_union_left)
+  have bq := sep.mono (show B⊆A∪B from subset_union_right) (show Q⊆P∪Q from subset_union_right)
+  have comp (S T : Finset V) (d : Disjoint S T) (join : S∪T=univ) : Sᶜ=T := by
+    ext i
+    have m : i∈S∪T := join.symm ▸ mem_univ i
+    exact ⟨fun h => (mem_union.mp m).resolve_left (mem_compl.mp h),fun t => mem_compl.mpr fun s => disjoint_left.mp d s t⟩
+  have ac : (A∪P)ᶜ=B∪Q := comp _ _ (disjoint_union_left.mpr
+    ⟨disjoint_union_right.mpr ⟨ab,aq⟩,disjoint_union_right.mpr ⟨bp.symm,pq⟩⟩) (by rw [←allv]; ac_rfl)
+  have bc : (B∪P)ᶜ=A∪Q := comp _ _ (disjoint_union_left.mpr
+    ⟨disjoint_union_right.mpr ⟨ab.symm,bq⟩,disjoint_union_right.mpr ⟨ap.symm,pq⟩⟩) (by rw [←allv]; ac_rfl)
+  have a := diagonal_loss G A B P Q ap bq ac ia ib ip iq
+  have b := diagonal_loss G B A P Q bp aq bc ib ia ip iq
+  simp only [sum_union pq,mask_add G _ A B ab,sum_add_distrib] at budget
+  have far (S : Finset V) : 34<lossOn G univ (fun i => decide (i∈S)) :=
+    Nat.lt_of_not_ge fun near => bad ⟨_,near⟩
+  have fa := far (A∪P); have fb := far (B∪P)
+  have finish (S : Finset V) (zm : z∈S) (ps : P⊆S)
+      (h : lossOn G univ (fun i => decide (i∈S))≤36) : (mask G P z).card≤3 := by
+    have step := tight_single G bad (W:=Sᶜ) (by rwa [loss_compl_side]) (show z∉Sᶜ from fun m => mem_compl.mp m zm)
+    have split := mask_add G z S Sᶜ disjoint_compl_right
+    rw [union_compl,show mask G univ z=G.neighborFinset z by simp [mask],G.card_neighborFinset_eq_degree] at split
+    have sub := card_le_card (show mask G P z ⊆ mask G S z from inter_subset_inter_left ps)
+    omega
+  exact (mem_union.mp zm).elim
+    (fun m => finish (A∪P) (mem_union_left _ m) subset_union_right (by omega))
+    (fun m => finish (B∪P) (mem_union_left _ m) subset_union_right (by omega))
+
+private structure HoleSide (X Y Z : Finset V) : Prop where
+  unique_row : ∀ x∈X, (∀ a∈X,(∀ b∈Y,G.Adj x b ↔ G.Adj a b) → a=x) → ∃ z∈Z,G.Adj z x
+  universal : ∀ z∈Z,∀ x∈X,(∀ y∈Y,G.Adj x y) → G.Adj z x
+  capacity : ∀ z∈Z,(mask G X z).card≤3
+
+private theorem one_missing_row {X Y Z : Finset V} (side : HoleSide G X Y Z) (large : 4≤X.card)
+    {x y : V} (xm : x∈X) (ym : y∈Y) (gap : ¬G.Adj x y)
+    (rest : ∀ a∈X, a≠x → ∀ b∈Y,G.Adj a b) : False := by
+  obtain ⟨z,zm,zx⟩ := side.unique_row x xm (fun a am same => by
+    by_contra ne
+    exact gap ((same y ym).2 (rest a am ne y ym)))
+  have sub : X⊆mask G X z := by
+    intro a am
+    by_cases ax : a=x
+    · exact mem_inter.mpr ⟨(G.mem_neighborFinset _ _).mpr (ax ▸ zx),am⟩
+    · exact mem_inter.mpr ⟨(G.mem_neighborFinset _ _).mpr (side.universal z zm a am (rest a am ax)),am⟩
+  have := card_le_card sub; have := side.capacity z zm; omega
+
+private theorem matching_missing_rows {X Y Z : Finset V} (side : HoleSide G X Y Z) (large : 4≤X.card)
+    {x t y w : V} (xm : x∈X) (tm : t∈X) (ym : y∈Y) (wm : w∈Y) (yw : y≠w)
+    (xy : ¬G.Adj x y) (tw : ¬G.Adj t w)
+    (holes : ∀ a∈X,∀ b∈Y,¬G.Adj a b → (a=x ∧ b=y) ∨ (a=t ∧ b=w)) :
+    2≤Z.card := by
+  have witness (a b : V) (am : a∈X) (bm : b∈Y) (gap : ¬G.Adj a b)
+      (onlyRow : ∀ i∈X,¬G.Adj i b → i=a) : ∃ z∈Z,G.Adj z a :=
+    side.unique_row a am (fun i im h => onlyRow i im (fun e => gap ((h b bm).2 e)))
+  obtain ⟨z,zm,zx⟩ := witness x y xm ym xy (fun i im gap => ((holes i im y ym gap).resolve_right (fun e => yw e.2)).1)
+  obtain ⟨h,hm,ht⟩ := witness t w tm wm tw (fun i im gap => ((holes i im w wm gap).resolve_left (fun e => yw e.2.symm)).1)
+  by_contra! small
+  have same : z=h := card_le_one.mp (by omega : Z.card≤1) z zm h hm
+  subst h
+  have sub : X⊆mask G X z := by
+    intro a am
+    refine mem_inter.mpr ⟨(G.mem_neighborFinset _ _).mpr ?_,am⟩
+    by_cases ax : a=x
+    · exact ax ▸ zx
+    by_cases at' : a=t
+    · exact at' ▸ ht
+    apply side.universal z zm a am
+    intro b bm
+    by_contra gap
+    exact (holes a am b bm gap).elim (fun h => ax h.1) (fun h => at' h.1)
+  have := card_le_card sub; have := side.capacity z zm; omega
+
+private theorem fourteen_holes {P Q Z W : Finset V} (sp : HoleSide G P Q Z) (sq : HoleSide G Q P W)
+    (size : P.card+Q.card=8) (count : (∑ p∈P,(mask G Q p).card)=14) (low : Z.card+W.card≤2) :
+    False := by
+  classical
+  let H := (P ×ˢ Q).filter fun ij => ¬G.Adj ij.1 ij.2
+  have edgeCount : ((P ×ˢ Q).filter (fun ij => G.Adj ij.1 ij.2)).card=14 := by
+    have h : (∑ p∈P,∑ q∈Q,if G.Adj p q then (1:ℕ) else 0)=14 := by
+      simp only [sum_boole,Nat.cast_id]
+      simpa only [mask,show ∀ p, Q.filter (G.Adj p)=G.neighborFinset p∩Q by intro p; ext; simp [and_comm]] using count
+    rw [card_filter,sum_product]; exact h
+  have k := card_filter_add_card_filter_not (s:=P ×ˢ Q) (fun ij => G.Adj ij.1 ij.2)
+  change _+H.card=_ at k
+  rw [edgeCount,card_product] at k
+  have possible : (P.card=3 ∧ Q.card=5 ∧ H.card=1) ∨ (P.card=5 ∧ Q.card=3 ∧ H.card=1) ∨
+      (P.card=4 ∧ Q.card=4 ∧ H.card=2) := by
+    have bound : P.card≤8 := by omega
+    generalize P.card=m at size k bound ⊢
+    interval_cases m <;> omega
+  have facts {a : V×V} (h : a∈H) := mem_filter.mp h
+  have hole {p q} (pm : p∈P) (qm : q∈Q) (h : ¬G.Adj p q) : (p,q)∈H :=
+    mem_filter.mpr ⟨mem_product.mpr ⟨pm,qm⟩,h⟩
+  have single (hs : H.card=1) (sz : 4≤P.card ∨ 4≤Q.card) : False := by
+    obtain ⟨a,eq⟩ := card_eq_one.mp hs
+    have am : a∈H := eq ▸ mem_singleton_self _
+    obtain ⟨mem,gap⟩ := facts am
+    obtain ⟨ap,aq⟩ := mem_product.mp mem
+    have only (i) (im : i∈P) (j) (jm : j∈Q) (h : ¬G.Adj i j) : (i,j)=a := by
+      have m := hole im jm h; rw [eq,mem_singleton] at m; exact m
+    rcases sz with ps|qs
+    · exact one_missing_row G sp ps ap aq gap (fun i im ne j jm => Classical.byContradiction fun h => ne (congrArg Prod.fst (only i im j jm h)))
+    · exact one_missing_row G sq qs aq ap (fun h => gap h.symm)
+        (fun j jm ne i im => Classical.byContradiction fun h => ne (congrArg Prod.snd (only i im j jm fun e => h e.symm)))
+  rcases possible with ⟨_,qs,hs⟩|⟨ps,_,hs⟩|⟨ps,qs,hs⟩
+  · exact single hs (Or.inr (by omega))
+  · exact single hs (Or.inl (by omega))
+  obtain ⟨a,b,_,eq⟩ := card_eq_two.mp hs
+  have am : a∈H := eq ▸ mem_insert_self _ _
+  have bm : b∈H := eq ▸ mem_insert_of_mem (mem_singleton_self _)
+  obtain ⟨ma,ga⟩ := facts am; obtain ⟨ap,aq⟩ := mem_product.mp ma
+  obtain ⟨mb,gb⟩ := facts bm; obtain ⟨bp,bq⟩ := mem_product.mp mb
+  have only (i) (im : i∈P) (j) (jm : j∈Q) (h : ¬G.Adj i j) :
+      (i=a.1 ∧ j=a.2) ∨ (i=b.1 ∧ j=b.2) := by
+    have m := hole im jm h
+    rw [eq,mem_insert,mem_singleton] at m
+    exact m.imp (fun e => ⟨congrArg Prod.fst e,congrArg Prod.snd e⟩) (fun e => ⟨congrArg Prod.fst e,congrArg Prod.snd e⟩)
+  by_cases first : a.1=b.1
+  · exact one_missing_row G sp ps.ge ap aq ga (fun i im ne j jm => Classical.byContradiction fun h =>
+      (only i im j jm h).elim (fun e => ne e.1) (fun e => ne (e.1.trans first.symm)))
+  by_cases second : a.2=b.2
+  · exact one_missing_row G sq qs.ge aq ap (fun e => ga e.symm) (fun j jm ne i im => Classical.byContradiction fun h =>
+      (only i im j jm (fun e => h e.symm)).elim (fun e => ne e.2) (fun e => ne (e.2.trans second.symm)))
+  have zp := matching_missing_rows G sp ps.ge ap bp aq bq second ga gb only
+  have zq := matching_missing_rows G sq qs.ge aq bq ap bp first (fun e => ga e.symm) (fun e => gb e.symm)
+    (fun j jm i im h => (only i im j jm (fun e => h e.symm)).imp And.symm And.symm)
+  omega
+
+
+/-- Fourteen edges among the common non-neighbors of adjacent degree-seven
+vertices always allow a cut with at most seventeen monochromatic edges. -/
+theorem adjacent_sevens_fourteen_cut_86 (ht : G.CliqueFree 3) (order : Fintype.card V=22)
+    (mass : G.edgeFinset.card=86) (cap : ∀ i,G.degree i≤8)
+    {u v : V} (uv : G.Adj u v) (du : G.degree u=7) (dv : G.degree v=7)
+    (size : (G.induce (((G.neighborFinset u∪G.neighborFinset v)ᶜ : Finset V) : Set V)).edgeFinset.card=14) :
+    ∃ c : V → Bool,lossOn G univ c≤34 := by
+  classical
+  by_contra bad
+  let N (i : V) := G.neighborFinset i
+  let A := N u
+  let B := N v
+  let F := (A∪B)ᶜ
+  have adj {i j : V} : i∈N j ↔ G.Adj i j := (G.mem_neighborFinset _ _).trans (G.adj_comm _ _)
+  have ind (a : V) : Independent G (N a) := fun i hi j hj => neighbor_independent G ht a i j hi hj
+  have dis {x y : V} (xy : G.Adj x y) : Disjoint (N x) (N y) := by simpa [N,mask] using mask_disjoint G ht univ xy
+  obtain ⟨full,⟨r,rf,s,sf,rs,dom⟩,allDom⟩ := adjacent_sevens_fourteen_86 G ht order mass cap uv du dv bad size
+  have fc : F.card=8 := (adjacent_sevens_window_86 G ht order mass cap uv du dv bad).1
+  let P := N s∩F
+  let Q := N r∩F
+  have pq : Disjoint P Q := (dis rs.symm).mono inter_subset_left inter_subset_left
+  have pf : P⊆F := inter_subset_right
+  have qf : Q⊆F := inter_subset_right
+  have cover : P∪Q=F := by
+    apply Subset.antisymm (union_subset pf qf)
+    intro i im
+    exact (mem_union.mp (dom im)).elim (fun m => mem_union_right _ (mem_inter.mpr ⟨m,im⟩))
+      (fun m => mem_union_left _ (mem_inter.mpr ⟨m,im⟩))
+  have ip : Independent G P := fun i hi j hj => ind s i (mem_inter.mp hi).1 j (mem_inter.mp hj).1
+  have iq : Independent G Q := fun i hi j hj => ind r i (mem_inter.mp hi).1 j (mem_inter.mp hj).1
+  have rP : r∈P := mem_inter.mpr ⟨adj.mpr rs,rf⟩
+  have sQ : s∈Q := mem_inter.mpr ⟨adj.mpr rs.symm,sf⟩
+  have rU (j) (m : j∈Q) : G.Adj r j := (adj.mp (mem_inter.mp m).1).symm
+  have sU (j) (m : j∈P) : G.Adj s j := (adj.mp (mem_inter.mp m).1).symm
+  have sc := card_union_of_disjoint pq
+  rw [cover,fc] at sc
+  have vol : (∑ i∈F,(mask G F i).card)=28 := (FiveHighParts.induced_volume G F).trans (by rw [size])
+  have count := volume_union G P Q pq
+  rw [cover,vol,independent_zero G P ip,independent_zero G Q iq,internal_sum G Q P] at count
+  have fourteen : (∑ i∈P,(mask G Q i).card)=14 := by omega
+  have balance (i) : (mask G (A∪B) i).card+(mask G F i).card=G.degree i := by
+    have h := mask_add G i (A∪B) F (show Disjoint (A∪B) F from disjoint_compl_right)
+    rw [show (A∪B)∪F=univ from union_compl _] at h; simpa [mask] using h.symm
+  have external := sum_congr (s₁:=F) rfl fun i _ => balance i
+  rw [sum_add_distrib,vol,sum_congr rfl (fun i (im : i∈F) => full i im),sum_const,fc,Nat.nsmul_eq_mul] at external
+  let allLow := univ.filter fun i => G.degree i<8
+  let roots : Finset V := {u,v}
+  let L := allLow\roots
+  have ul : u∈allLow := mem_filter.mpr ⟨mem_univ _,by omega⟩
+  have vl : v∈allLow := mem_filter.mpr ⟨mem_univ _,by omega⟩
+  have lc : L.card≤2 := by
+    have bound := cut_low_count G order mass cap allLow (fun i hi => (mem_filter.mp hi).2)
+    change (allLow\roots).card≤2
+    rw [card_sdiff_of_subset (show roots⊆allLow from insert_subset ul (singleton_subset_iff.mpr vl)),card_pair uv.ne]
+    omega
+  have lo (z) (zm : z∈L) : G.degree z<8 := (mem_filter.mp (mem_sdiff.mp zm).1).2
+  have hit (i) (im : i∈F) (j) (jm : j∈F) (ij : G.Adj i j) (d : F⊆N i∪N j)
+      (z) (zm : z∈L) : G.Adj z i ∨ G.Adj z j := by
+    by_contra! h
+    have out : z∈(N i∪N j)ᶜ\roots := mem_sdiff.mpr ⟨mem_compl.mpr (fun m =>
+      (mem_union.mp m).elim (fun a => h.1 (adj.mp a)) (fun a => h.2 (adj.mp a))), (mem_sdiff.mp zm).2⟩
+    have e := (allDom i im j jm ij d).2.1 z out
+    have := lo z zm; omega
+  have alpha (I : Finset V) (ii : Independent G I) : I.card≤8 := by
+    by_contra! large
+    obtain ⟨J,ji,nine⟩ := exists_subset_card_eq (show 9≤I.card by omega)
+    exact bad (independent_nine_cut_86 G ht order mass cap J nine (fun a am b bm => ii a (ji am) b (ji bm)))
+  let users (X : Finset V) := L.filter fun z => ∃ x∈X,G.Adj z x
+  have trap {x t} (xf : x∈F) (same : N t=N x) : t∈F := by
+    apply mem_compl.mpr; intro m
+    have retain (a : V) (h : t∈N a) : x∈N a := by
+      have e : a∈N t := adj.mpr (adj.mp h).symm
+      rw [same] at e; exact adj.mpr (adj.mp e).symm
+    exact mem_compl.mp xf ((mem_union.mp m).elim (fun h => mem_union_left _ (retain u h)) (fun h => mem_union_right _ (retain v h)))
+  have data (X Y : Finset V) (xy : Disjoint X Y) (coverXY : X∪Y=F)
+      (ix : Independent G X) (iy : Independent G Y) (j₀ : V) (jY : j₀∈Y) (univY : ∀ i∈X,G.Adj j₀ i) :
+      HoleSide G X Y (users X) := by
+    have xf : X⊆F := coverXY ▸ subset_union_left
+    have yf : Y⊆F := coverXY ▸ subset_union_right
+    refine ⟨?_,?_,?_⟩
+    · intro x xm single
+      have xu := univY x xm
+      have only (t : V) (eq : N t=N x) : t=x := by
+        have tf := trap (xf xm) eq
+        rw [←coverXY] at tf
+        rcases mem_union.mp tf with tx|ty
+        · exact single t tx (fun b _ => by
+            have e : b∈N x ↔ b∈N t := by rw [eq]
+            simpa only [N,G.mem_neighborFinset] using e)
+        · have jt : j₀∈N t := eq.symm ▸ (adj.mpr xu : j₀∈N x)
+          exact False.elim (iy j₀ jY t ty (adj.mp jt))
+      have exists_low : ∃ z∈N x,G.degree z<8 := by
+        by_contra! no
+        have twins := local_twin_class G ht (by decide : 0<8) cap alpha x (full x (xf xm))
+          (fun z zm => le_antisymm (cap z) (no z zm))
+        let C := univ.filter fun z => N z=N x
+        have sub : C⊆{x} := fun z zm => mem_singleton.mpr (only z (mem_filter.mp zm).2)
+        have small := card_le_card sub
+        change 3*8≤Fintype.card V+C.card at twins
+        rw [card_singleton] at small; omega
+      obtain ⟨z,zx,lz⟩ := exists_low
+      have off : z∉roots := by
+        intro m; rcases mem_insert.mp m with e|e
+        · subst z; exact mem_compl.mp (xf xm) (mem_union_left _ (adj.mpr (adj.mp zx).symm))
+        · have e' := mem_singleton.mp e; subst z; exact mem_compl.mp (xf xm) (mem_union_right _ (adj.mpr (adj.mp zx).symm))
+      exact ⟨z,mem_filter.mpr ⟨mem_sdiff.mpr ⟨mem_filter.mpr ⟨mem_univ _,lz⟩,off⟩,x,xm,adj.mp zx⟩,adj.mp zx⟩
+    · intro z zm i im uni
+      obtain ⟨zl,x,xm,zx⟩ := mem_filter.mp zm
+      have un : F⊆N i∪N j₀ := by
+        rw [←coverXY]; apply union_subset
+        · exact fun a am => mem_union_right _ (adj.mpr (univY a am).symm)
+        · exact fun b bm => mem_union_left _ (adj.mpr (uni b bm).symm)
+      have either := hit i (xf im) j₀ (yf jY) (uni j₀ jY) un z zl
+      exact either.resolve_right (fun zj => neighbor_independent G ht z x j₀ (adj.mpr zx.symm) (adj.mpr zj.symm) (univY x xm).symm)
+    · intro z zm
+      have dz := lo z (mem_filter.mp zm).1
+      have zw : z∈A∪B := by by_contra h; have f := full z (show z∈F from mem_compl.mpr h); omega
+      apply balanced_low_row G A B X Y (dis uv) xy (coverXY ▸ disjoint_compl_right)
+        (coverXY ▸ union_compl _) (ind u) (ind v) ix iy _ bad z zw dz
+      rw [coverXY]; omega
+  have sp := data P Q pq cover ip iq s sQ sU
+  have sq := data Q P pq.symm ((union_comm _ _).trans cover) iq ip r rP rU
+  have clean : Disjoint (users P) (users Q) := by
+    apply Finset.disjoint_left.mpr; intro z zp zq
+    obtain ⟨j,jm,zj⟩ := (mem_filter.mp zq).2
+    have zr := sp.universal z zp r rP rU
+    exact neighbor_independent G ht z r j (adj.mpr zr.symm) (adj.mpr zj.symm) (rU j jm)
+  have num := card_le_card (show users P∪users Q⊆L from union_subset (filter_subset _ _) (filter_subset _ _))
+  rw [card_union_of_disjoint clean] at num
+  exact fourteen_holes G sp sq sc.symm fourteen (num.trans lc)
+
+#print axioms adjacent_sevens_fourteen_cut_86
+
+/-- The dense side of the adjacent-seven residual window starts at fourteen
+edges, with no restriction on where the remaining degree deficit occurs. -/
+theorem adjacent_sevens_dense_cut_86 (ht : G.CliqueFree 3) (order : Fintype.card V=22)
+    (mass : G.edgeFinset.card=86) (cap : ∀ i,G.degree i≤8)
+    {u v : V} (uv : G.Adj u v) (du : G.degree u=7) (dv : G.degree v=7)
+    (dense : 14≤(G.induce (((G.neighborFinset u∪G.neighborFinset v)ᶜ : Finset V) : Set V)).edgeFinset.card) :
+    ∃ c : V → Bool,lossOn G univ c≤34 := by
+  classical
+  by_contra bad
+  let F := (G.neighborFinset u∪G.neighborFinset v)ᶜ
+  let e := (G.induce (F : Set V)).edgeFinset.card
+  have bound := (adjacent_sevens_window_86 G ht order mass cap uv du dv bad).2.2.2
+  change 2*e+_≤28 at bound
+  change 14≤e at dense
+  exact bad (adjacent_sevens_fourteen_cut_86 G ht order mass cap uv du dv (show e=14 by omega))
+
+#print axioms adjacent_sevens_dense_cut_86
+
+
 
 
 
