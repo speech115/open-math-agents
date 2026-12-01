@@ -447,51 +447,59 @@ private theorem six_root_price (ht : G.CliqueFree 3) {u v : V} (uv : G.Adj u v)
 -- A 5+7 or 6+6 central split with at most one internal edge, separating the
 -- central neighborhoods of the two residual parts, colors the whole graph.
 private theorem biclique_split (ht : G.CliqueFree 3) (order : Fintype.card V=22)
-    (mass : G.edgeFinset.card=86) (cap : ∀ i,G.degree i≤8) {u v : V}
+    (cap : ∀ i,G.degree i≤8) {u v : V}
     (uv : G.Adj u v) (du : G.degree u=7) (dv : G.degree v=7) :
     let F := (G.neighborFinset u∪G.neighborFinset v)ᶜ
     let C := (G.neighborFinset u∪G.neighborFinset v)\{u,v}
-    (G.induce (F:Set V)).edgeFinset.card=6 → (∀ i∈F,G.degree i=8) →
+    15≤(G.induce (C:Set V)).edgeFinset.card →
     ∀ A B X Y : Finset V,A∪B=C → Disjoint A B → (A.card=5 ∨ A.card=6) →
     (∑ i∈A,(mask G A i).card)+(∑ i∈B,(mask G B i).card)≤2 →
     X∪Y⊆F → Disjoint X Y → Independent G X → Independent G Y →
     (∀ i∈X,mask G C i⊆B) → (∀ i∈Y,mask G C i⊆A) →
     let I := F\(X∪Y)
-    I.card=3 → (∀ i∈I,∀ j∈F,¬G.Adj i j) → ∃ c : V → Bool,lossOn G univ c≤34 := by
+    I.card=3 → (∀ i∈I,∀ j∈F,¬G.Adj i j) → (∃ z∈I,G.degree z=8) → ∃ c : V → Bool,lossOn G univ c≤34 := by
   classical
-  intro F C size full A B X Y ab sep ac cost sub dis ix iy xb ya I ic iso
+  intro F C central A B X Y ab sep ac cost sub dis ix iy xb ya I ic iso non
   have frame := residual_edge_frame G ht order cap uv du dv
   have cc : C.card=12 := frame.2.1
   have cards := card_union_of_disjoint sep
   rw [ab,cc] at cards
   have vol := FiveHighParts.induced_volume G C
   change (∑ i∈C,(mask G C i).card)=2*(G.induce (C:Set V)).edgeFinset.card at vol
-  rw [central_fifteen G ht order mass cap uv du dv size full] at vol
   have total := volume_union G A B sep
   rw [ab,vol] at total
   have many : 14≤∑ i∈B,(mask G A i).card := by omega
-  have eight (i) (im : i∈I) : (mask G (A∪B) i).card=8 := by
+  have width (i) (im : i∈I) : (mask G (A∪B) i).card=G.degree i := by
     have row := frame.2.2.2.1 i (mem_sdiff.mp im).1
     have clearRow : mask G F i=∅ := eq_empty_iff_forall_notMem.mpr (fun j jm =>
       iso i im j (mem_inter.mp jm).2 ((G.mem_neighborFinset _ _).mp (mem_inter.mp jm).1))
     change (mask G C i).card+((mask G F i).card+(8-G.degree i))=8 at row
-    rw [ab]; simpa only [clearRow,card_empty,full i (mem_sdiff.mp im).1,Nat.sub_self,add_zero] using row
+    rw [clearRow,card_empty,zero_add] at row
+    rw [ab]; have := cap i; omega
   let price := min ((mask G A u).card+(mask G B v).card) ((mask G A v).card+(mask G B u).card)
   let fee (i : V) := min (mask G A i).card (mask G B i).card
-  have four (i) (im : i∈I) : fee i≤4 := by have k := mask_add G i A B sep; rw [eight i im] at k; dsimp [fee]; omega
-  obtain ⟨z,zi⟩ := card_pos.mp (show 0<I.card by omega)
+  have four (i) (im : i∈I) : fee i≤4 := by have k := mask_add G i A B sep; rw [width i im] at k; have := cap i; dsimp [fee]; omega
+  obtain ⟨z,zi,dz⟩ := non
   have bound : price+(∑ i∈I,fee i)≤16 := by
     by_cases low : price≤4
     · have k := sum_le_sum (s:=I) four; rw [sum_const,ic,Nat.nsmul_eq_mul] at k; omega
     · rcases ac with a|a
-      · have save (i) (im : i∈I) : price+fee i≤8 := save_edge G ht uv du dv A B ab sep a (by omega) many i (eight i im)
-        have each := sum_le_sum (s:=I) (fun i im => show fee i≤3 by have := save i im; omega)
-        have one := save z zi
+      · have save (i) (im : i∈I) : fee i≤3 := by
+          by_cases hi : G.degree i=8
+          · have k := save_edge G ht uv du dv A B ab sep a (by omega) many i ((width i im).trans hi)
+            change price+fee i≤8 at k
+            omega
+          · have k := mask_add G i A B sep
+            rw [width i im] at k
+            have := cap i
+            dsimp [fee]
+            omega
+        have each := sum_le_sum (s:=I) save
         obtain ⟨au,us,vs⟩ := root_counts G ht uv du dv A B ab sep
         rw [a] at au
         have five : price≤5 := by dsimp [price]; omega
         rw [sum_const,ic,Nat.nsmul_eq_mul] at each; omega
-      · exact False.elim (low (six_root_price G ht uv du dv A B ab sep a (by omega) many z (eight z zi)))
+      · exact False.elim (low (six_root_price G ht uv du dv A B ab sep a (by omega) many z ((width z zi).trans dz)))
   have zero (D E Z : Finset V) (dc : D⊆C) (de : Disjoint D E) (inE : ∀ i∈Z,mask G C i⊆E) :
       (∑ i∈Z,(mask G D i).card)=0 := sum_eq_zero fun i im => card_eq_zero.mpr (eq_empty_iff_forall_notMem.mpr fun j jm =>
         disjoint_left.mp de (mem_inter.mp jm).2 (inE i im (mem_inter.mpr ⟨(mem_inter.mp jm).1,dc (mem_inter.mp jm).2⟩)))
@@ -535,36 +543,33 @@ private theorem class_volume (S : Finset V) (W : V → Finset V) (n : ℕ)
 open private biclique_row from BicliqueIsolates
 
 set_option maxHeartbeats 1100000 in
-/-- In any surviving zero-deficit biclique, both parts are ambient twin
-classes. Exactly one central vertex misses both parts, and this vertex
-has at least two neighbors in each of the two central neighborhoods. -/
-theorem adjacent_sevens_six_full_twin_classes_86 (ht : G.CliqueFree 3) (order : Fintype.card V=22)
-    (mass : G.edgeFinset.card=86) (cap : ∀ i,G.degree i≤8) {u v : V}
+private theorem biclique_twin_classes (ht : G.CliqueFree 3) (order : Fintype.card V=22)
+    (cap : ∀ i,G.degree i≤8) {u v : V}
     (uv : G.Adj u v) (du : G.degree u=7) (dv : G.degree v=7)
     (bad : ¬∃ c : V → Bool,lossOn G univ c≤34) :
     let F := (G.neighborFinset u∪G.neighborFinset v)ᶜ
     let C := (G.neighborFinset u∪G.neighborFinset v)\{u,v}
-    (G.induce (F:Set V)).edgeFinset.card=6 → (∑ i∈F,(8-G.degree i))=0 →
+    15≤(G.induce (C:Set V)).edgeFinset.card →
     ∀ X⊆F,∀ Y⊆F,Disjoint X Y → X.card=2 → Y.card=3 → (F\(X∪Y)).card=3 →
     (∀ i∈F,∀ j∈F,G.Adj i j ↔ (i∈X ∧ j∈Y) ∨ (j∈X ∧ i∈Y)) →
+    (∀ i∈X∪Y,G.degree i=8) → (∃ z∈F\(X∪Y),G.degree z=8) →
     let A := X.biUnion (fun i => G.neighborFinset i∩C)
     let B := Y.biUnion (fun i => G.neighborFinset i∩C)
     A.card=5 ∧ B.card=6 ∧ Disjoint A B ∧
     (∀ i∈X,G.neighborFinset i=A∪Y) ∧ (∀ i∈Y,G.neighborFinset i=B∪X) ∧
     ∃ h : V,C\(A∪B)={h} ∧ 2≤(G.neighborFinset h∩A).card ∧ 2≤(G.neighborFinset h∩B).card := by
   classical
-  intro F C size df X xf Y yf dis xc yc ic shape A B
+  intro F C central X xf Y yf dis xc yc ic shape full non A B
   let W := mask G C
   have frame := residual_edge_frame G ht order cap uv du dv
   have cc : C.card=12 := frame.2.1
-  have full (i) (im : i∈F) : G.degree i=8 := by have := (sum_eq_zero_iff.mp df) i im; have := cap i; omega
   obtain ⟨rowX,rowY,rowI⟩ := biclique_row G xf yf dis shape
-  have widths (i) (im : i∈F) : (W i).card+(mask G F i).card=8 := by
-    have h := frame.2.2.2.1 i im
+  have widths (i) (im : i∈X∪Y) : (W i).card+(mask G F i).card=8 := by
+    have h := frame.2.2.2.1 i ((union_subset xf yf) im)
     change (W i).card+((mask G F i).card+(8-G.degree i))=8 at h
     simpa [full i im] using h
-  have five (i) (im : i∈X) : (W i).card=5 := by have h := widths i (xf im); rw [rowX i im,yc] at h; omega
-  have six (i) (im : i∈Y) : (W i).card=6 := by have h := widths i (yf im); rw [rowY i im,xc] at h; omega
+  have five (i) (im : i∈X) : (W i).card=5 := by have h := widths i (mem_union_left Y im); rw [rowX i im,yc] at h; omega
+  have six (i) (im : i∈Y) : (W i).card=6 := by have h := widths i (mem_union_right X im); rw [rowY i im,xc] at h; omega
   have iw (i) : Independent G (W i) := fun j jm k km => neighbor_independent G ht i j k (mem_inter.mp jm).1 (mem_inter.mp km).1
   have inA (i) (im : i∈X) : W i⊆A := fun j jm => mem_biUnion.mpr ⟨i,im,jm⟩
   have inB (i) (im : i∈Y) : W i⊆B := fun j jm => mem_biUnion.mpr ⟨i,im,jm⟩
@@ -599,8 +604,8 @@ theorem adjacent_sevens_six_full_twin_classes_86 (ht : G.CliqueFree 3) (order : 
     (B.card=7 → (∑ i∈B,(mask G B i).card)≤2) at vb
   have finish (P Q : Finset V) (all : P∪Q=C) (apart : Disjoint P Q) (pc : P.card=5 ∨ P.card=6)
       (cost : (∑ i∈P,(mask G P i).card)+(∑ i∈Q,(mask G Q i).card)≤2) (a : A⊆P) (b : B⊆Q) : False :=
-    bad (biclique_split G ht order mass cap uv du dv size full P Q Y X all apart pc cost (union_subset yf xf) dis.symm iy ix
-      (fun i im => (inB i im).trans b) (fun i im => (inA i im).trans a) ic' iso)
+    bad (biclique_split G ht order cap uv du dv central P Q Y X all apart pc cost (union_subset yf xf) dis.symm iy ix
+      (fun i im => (inB i im).trans b) (fun i im => (inA i im).trans a) ic' iso (by rwa [union_comm Y X]))
   have small : A.card+B.card<12 := by
     by_contra! big
     have eq : A∪B=C := eq_of_subset_of_card_le (union_subset as' bs') (by rw [card_union_of_disjoint sep,cc]; omega)
@@ -642,6 +647,30 @@ theorem adjacent_sevens_six_full_twin_classes_86 (ht : G.CliqueFree 3) (order : 
       (Or.inl ac) _ Subset.rfl subset_union_left
     rw [a0,vh B bH b0]; change (G.neighborFinset h∩B).card<2 at low
     change 0+2*(G.neighborFinset h∩B).card≤2; omega
+
+/-- In any surviving zero-deficit biclique, both parts are ambient twin
+classes. Exactly one central vertex misses both parts, and this vertex
+has at least two neighbors in each of the two central neighborhoods. -/
+theorem adjacent_sevens_six_full_twin_classes_86 (ht : G.CliqueFree 3) (order : Fintype.card V=22)
+    (mass : G.edgeFinset.card=86) (cap : ∀ i,G.degree i≤8) {u v : V}
+    (uv : G.Adj u v) (du : G.degree u=7) (dv : G.degree v=7)
+    (bad : ¬∃ c : V → Bool,lossOn G univ c≤34) :
+    let F := (G.neighborFinset u∪G.neighborFinset v)ᶜ
+    let C := (G.neighborFinset u∪G.neighborFinset v)\{u,v}
+    (G.induce (F:Set V)).edgeFinset.card=6 → (∑ i∈F,(8-G.degree i))=0 →
+    ∀ X⊆F,∀ Y⊆F,Disjoint X Y → X.card=2 → Y.card=3 → (F\(X∪Y)).card=3 →
+    (∀ i∈F,∀ j∈F,G.Adj i j ↔ (i∈X ∧ j∈Y) ∨ (j∈X ∧ i∈Y)) →
+    let A := X.biUnion (fun i => G.neighborFinset i∩C)
+    let B := Y.biUnion (fun i => G.neighborFinset i∩C)
+    A.card=5 ∧ B.card=6 ∧ Disjoint A B ∧
+    (∀ i∈X,G.neighborFinset i=A∪Y) ∧ (∀ i∈Y,G.neighborFinset i=B∪X) ∧
+    ∃ h : V,C\(A∪B)={h} ∧ 2≤(G.neighborFinset h∩A).card ∧ 2≤(G.neighborFinset h∩B).card := by
+  classical
+  intro F C size df X xf Y yf dis xc yc ic shape
+  have full (i) (im : i∈F) : G.degree i=8 := by have := (sum_eq_zero_iff.mp df) i im; have := cap i; omega
+  obtain ⟨z,zi⟩ := card_pos.mp (show 0<(F\(X∪Y)).card by omega)
+  exact biclique_twin_classes G ht order cap uv du dv bad (central_fifteen G ht order mass cap uv du dv size full).ge
+    X xf Y yf dis xc yc ic shape (fun i im => full i ((union_subset xf yf) im)) ⟨z,zi,full z (mem_sdiff.mp zi).1⟩
 
 #print axioms adjacent_sevens_six_full_twin_classes_86
 

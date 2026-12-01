@@ -10,7 +10,7 @@ private def allowedProfile (a i j k l : ℕ) : Bool :=
   !(decide (1≤a ∧ a≤3 ∧ i≤a ∧ j≤5-a ∧ k≤5-a ∧ l≤1+a ∧ i+j+k+l=8) &&
     decide (9+i*l+k*j ≤ a*(1+a)+(5-a)*(5-a)) &&
     decide (i*(8-(6+((1+a)-l)))≤1 ∧ j*(8-(7+((5-a)-k)))≤1 ∧ k*(8-(7+((5-a)-j)))≤1)) ||
-    decide (a=1 ∧ i=0)
+    decide (a=1 ∧ i=0 ∧ a*(1+a)+(5-a)*(5-a)≤9+i*l+k*j)
 
 set_option maxRecDepth 10000 in
 set_option maxHeartbeats 3000000 in
@@ -21,7 +21,7 @@ private theorem only_profile (a i j k l : ℕ)
     (edges : 9+i*l+k*j ≤ a*(1+a)+(5-a)*(5-a))
     (x : i*(8-(6+((1+a)-l)))≤1) (y : j*(8-(7+((5-a)-k)))≤1)
     (z : k*(8-(7+((5-a)-j)))≤1)
-    (range : 1≤a ∧ a≤3) : a=1 ∧ i=0 := by
+    (range : 1≤a ∧ a≤3) : a=1 ∧ i=0 ∧ a*(1+a)+(5-a)*(5-a)≤9+i*l+k*j := by
   have test := checked_profiles ⟨a,by omega⟩ ⟨i,by omega⟩ ⟨j,by omega⟩ ⟨k,by omega⟩ ⟨l,by omega⟩
   change allowedProfile a i j k l=true at test
   simpa [allowedProfile,sizes.1,sizes.2.1,sizes.2.2.1,sizes.2.2.2,range.1,range.2,total,edges,x,y,z] using test
@@ -59,10 +59,10 @@ private theorem root_sides (ht : G.CliqueFree 3) {u v : V} (uv : G.Adj u v)
     exact d.mono (erase_subset ..) (erase_subset ..)
   exact ⟨split,apart,six u v uv du,six v u uv.symm dv,ind u v,ind v u⟩
 
--- The six vertices on either root side count all fifteen central edges.
-private theorem side_volume {C S R : Finset V} (split : R∪S=C) (ds : Disjoint R S)
-    (ir : Independent G R) (is' : Independent G S) (edges : (G.induce (C:Set V)).edgeFinset.card=15) :
-    (∑ i∈S,(mask G R i).card)=15 := by
+-- The six vertices on either root side count all central edges.
+private theorem side_volume {n : ℕ} {C S R : Finset V} (split : R∪S=C) (ds : Disjoint R S)
+    (ir : Independent G R) (is' : Independent G S) (edges : (G.induce (C:Set V)).edgeFinset.card=n) :
+    (∑ i∈S,(mask G R i).card)=n := by
   have vol := FiveHighParts.induced_volume G C
   change (∑ i∈C,(mask G C i).card)=2*(G.induce (C:Set V)).edgeFinset.card at vol
   have join := volume_union G R S ds
@@ -75,7 +75,7 @@ private theorem side_volume {C S R : Finset V} (split : R∪S=C) (ds : Disjoint 
 private theorem exceptional_outside_eight {C A B T S R : Finset V} {h : V}
     (cc : C.card=12) (sc : S.card=6) (hm : h∈S)
     (split : R∪S=C) (is' : Independent G S)
-    (count : (∑ i∈S,(mask G R i).card)=15)
+    (count : 15≤∑ i∈S,(mask G R i).card)
     (asub : A⊆C) (bsub : B⊆C) (sep : Disjoint A B)
     (miss : C\(A∪B)={h}) (ia : Independent G A) (ib : Independent G B)
     (ha : 2≤(mask G A h).card) (hb : 2≤(mask G B h).card)
@@ -185,7 +185,7 @@ theorem adjacent_sevens_six_full_empty_central_row_86 (ht : G.CliqueFree 3) (ord
   have eight : (N z).card=8 := (G.card_neighborFinset_eq_degree _).trans (full z zf)
   have go (S R : Finset V) (join : R∪S=C) (m : h∈S) (sc : S.card=6) (ds : Disjoint R S)
       (ir : Independent G R) (is' : Independent G S) : False :=
-    exceptional_outside_eight G cc sc m join is' (side_volume G join ds ir is' edges)
+    exceptional_outside_eight G cc sc m join is' (side_volume G join ds ir is' edges).ge
       asub bsub sep miss ia ib ha hb sub eight (free z) zh
   rcases mem_union.mp (split.symm ▸ hc) with m|m
   · exact go U D ((union_comm D U).trans split) m uc apart.symm id iu
@@ -257,13 +257,13 @@ private theorem isolate_profile {A B C S R T : Finset V} {h : V}
     (ac : A.card=5) (bc : B.card=6) (ia : Independent G A) (ib : Independent G B)
     (split : R∪S=C) (apart : Disjoint R S) (sc : S.card=6) (rc : R.card=6)
     (is' : Independent G S) (ir : Independent G R) (hs : h∈S)
-    (count : (∑ i∈S,(mask G R i).card)=15)
+    (count : 15≤∑ i∈S,(mask G R i).card)
     (ha : 2≤(mask G A h).card) (hb : 2≤(mask G B h).card)
     (degreeA : ∀ i∈A,G.degree i≤6+(mask G C i).card)
     (degreeB : ∀ i∈B,G.degree i≤7+(mask G C i).card)
     (spare : ∀ P⊆A∪B,(∑ i∈P,(8-G.degree i))≤1)
     (ts : T⊆A∪B) (tc : T.card=8) (it : Independent G T) :
-    (A∩S).card=1 ∧ (B∩R).card=2 ∧ ((A∩S)∩T).card=0 := by
+    (A∩S).card=1 ∧ (B∩R).card=2 ∧ ((A∩S)∩T).card=0 ∧ (∑ i∈S,(mask G R i).card)≤15 := by
   classical
   let AL := A∩S
   let AR := A∩R
@@ -333,8 +333,11 @@ private theorem isolate_profile {A B C S R T : Finset V} {h : V}
   have liftR (i) : mask G R i⊆mask G C i := fun j jm => mem_inter.mpr ⟨(mem_inter.mp jm).1,split ▸ mem_union_left S (mem_inter.mp jm).2⟩
   have lossA := sum_le_sum (s:=AL) fun i im => card_le_card ((liftR i).trans (al i im))
   have lossB := sum_le_sum (s:=BL) fun i im => card_le_card ((liftR i).trans (bl i im))
+  have tally : (∑ i∈S,(mask G R i).card)=(mask G R h).card+
+      ((∑ i∈AL,(mask G R i).card)+(∑ i∈BL,(mask G R i).card)) := by
+    rw [←left,sum_insert hOff,sum_union apartL]
   have side := count
-  rw [←left,sum_insert hOff,sum_union apartL] at side
+  rw [tally] at side
   have hcap : (mask G R h).card≤6 := (card_le_card (show mask G R h⊆R from inter_subset_right)).trans_eq rc
   have aCap := cell_capacity G AL BR T it
   have bCap := cell_capacity G BL AR T it
@@ -364,12 +367,48 @@ private theorem isolate_profile {A B C S R T : Finset V} {h : V}
   rw [coords.2.2] at dAL
   rw [coords.2.1] at dAR
   rw [coords.1] at dBL
-  obtain ⟨p,i⟩ := only_profile AL.card (AL∩T).card (AR∩T).card (BL∩T).card (BR∩T).card
+  obtain ⟨p,i,ceil⟩ := only_profile AL.card (AL∩T).card (AR∩T).card (BL∩T).card (BR∩T).card
     (by omega) (by omega) budget dAL dAR dBL (by omega)
-  change AL.card=1 ∧ BR.card=2 ∧ (AL∩T).card=0
-  exact ⟨p,by omega,i⟩
+  rw [coords.2.2] at aCap
+  rw [coords.2.1,coords.1] at bCap
+  change AL.card=1 ∧ BR.card=2 ∧ (AL∩T).card=0 ∧ (∑ v∈S,(mask G R v).card)≤15
+  exact ⟨p,by omega,i,by omega⟩
 
 open private central_row from FiveCenters
+
+-- Central degrees are bounded by omitting the opposite residual twin class.
+private theorem central_class_bounds {F C X Y A B : Finset V}
+    (fc : F.card=8) (cf : Disjoint C F)
+    (row : ∀ i∈C,1+(mask G C i).card+(mask G F i).card=G.degree i)
+    (xf : X⊆F) (yf : Y⊆F) (xc : X.card=2) (yc : Y.card=3)
+    (asub : A⊆C) (bsub : B⊆C) (sep : Disjoint A B)
+    (tx : ∀ i∈X,G.neighborFinset i=A∪Y) (ty : ∀ i∈Y,G.neighborFinset i=B∪X) :
+    (∀ i∈A,∀ j∈Y,¬G.Adj i j) ∧ (∀ i∈A,G.degree i≤6+(mask G C i).card) ∧
+    (∀ i∈B,G.degree i≤7+(mask G C i).card) := by
+  classical
+  have avY (i) (im : i∈A) (j) (jm : j∈Y) : ¬G.Adj i j := by
+    intro e
+    have m : i∈G.neighborFinset j := (G.mem_neighborFinset _ _).mpr e.symm
+    exact (mem_union.mp (ty j jm ▸ m)).elim (disjoint_left.mp sep im) (fun t => disjoint_left.mp cf (asub im) (xf t))
+  have bvX (i) (im : i∈B) (j) (jm : j∈X) : ¬G.Adj i j := by
+    intro e
+    have m : i∈G.neighborFinset j := (G.mem_neighborFinset _ _).mpr e.symm
+    exact (mem_union.mp (tx j jm ▸ m)).elim (fun t => disjoint_left.mp sep t im) (fun t => disjoint_left.mp cf (bsub im) (yf t))
+  have capF {K : Finset V} {i : V} (sub : K⊆F) (off : ∀ j∈K,¬G.Adj i j) :
+      (mask G F i).card≤8-K.card := by
+    have inc : mask G F i⊆F\K := fun j jm => mem_sdiff.mpr ⟨(mem_inter.mp jm).2,fun k => off j k ((G.mem_neighborFinset _ _).mp (mem_inter.mp jm).1)⟩
+    simpa only [card_sdiff_of_subset sub,fc] using card_le_card inc
+  have degreeA (i) (im : i∈A) : G.degree i≤6+(mask G C i).card := by
+    have r := row i (asub im)
+    have f := capF yf (avY i im)
+    rw [yc] at f
+    omega
+  have degreeB (i) (im : i∈B) : G.degree i≤7+(mask G C i).card := by
+    have r := row i (bsub im)
+    have f := capF xf (bvX i im)
+    rw [xc] at f
+    omega
+  exact ⟨avY,degreeA,degreeB⟩
 
 /-- Every graph in the six-edge zero-deficit branch can be made bipartite
 by deleting at most seventeen undirected edges. -/
@@ -418,28 +457,7 @@ theorem adjacent_sevens_six_full_cut_86 (ht : G.CliqueFree 3) (order : Fintype.c
   have row := central_row G ht uv
   change ∀ i∈C,1+(mask G C i).card+(mask G F i).card=G.degree i at row
   have cf : Disjoint C F := disjoint_compl_right.mono_left sdiff_subset
-  have avY (i) (im : i∈A) (j) (jm : j∈Y) : ¬G.Adj i j := by
-    intro e
-    have m : i∈N j := (G.mem_neighborFinset _ _).mpr e.symm
-    exact (mem_union.mp (ty j jm ▸ m)).elim (disjoint_left.mp sep im) (fun t => disjoint_left.mp cf (asub im) (xf t))
-  have bvX (i) (im : i∈B) (j) (jm : j∈X) : ¬G.Adj i j := by
-    intro e
-    have m : i∈N j := (G.mem_neighborFinset _ _).mpr e.symm
-    exact (mem_union.mp (tx j jm ▸ m)).elim (fun t => disjoint_left.mp sep t im) (fun t => disjoint_left.mp cf (bsub im) (yf t))
-  have capF {K : Finset V} {i : V} (sub : K⊆F) (off : ∀ j∈K,¬G.Adj i j) :
-      (mask G F i).card≤8-K.card := by
-    have inc : mask G F i⊆F\K := fun j jm => mem_sdiff.mpr ⟨(mem_inter.mp jm).2,fun k => off j k ((G.mem_neighborFinset _ _).mp (mem_inter.mp jm).1)⟩
-    simpa only [card_sdiff_of_subset sub,fc] using card_le_card inc
-  have degreeA (i) (im : i∈A) : G.degree i≤6+(mask G C i).card := by
-    have r := row i (asub im)
-    have f := capF yf (avY i im)
-    rw [yc] at f
-    omega
-  have degreeB (i) (im : i∈B) : G.degree i≤7+(mask G C i).card := by
-    have r := row i (bsub im)
-    have f := capF xf (bvX i im)
-    rw [xc] at f
-    omega
+  obtain ⟨avY,degreeA,degreeB⟩ := central_class_bounds G fc cf row xf yf xc yc asub bsub sep tx ty
   have iso := (biclique_row G xf yf dis shape).2.2
   have isolated (z) (zm : z∈I) : N z⊆A∪B := by
     have all := frame.2.2.1 z (mem_sdiff.mp zm).1
@@ -483,7 +501,7 @@ theorem adjacent_sevens_six_full_cut_86 (ht : G.CliqueFree 3) (order : Fintype.c
       rw [sum_insert roots,sum_pair uv.ne,show deficit u=1 by simp [deficit,du],show deficit v=1 by simp [deficit,dv]] at audit
       omega
     have count := side_volume G join ds ir is' edges
-    have prof (z) (zm : z∈I) := isolate_profile G asub bsub sep miss ac bc ia ib join ds sc rc is' ir hs count ha hb
+    have prof (z) (zm : z∈I) := isolate_profile G asub bsub sep miss ac bc ia ib join ds sc rc is' ir hs count.ge ha hb
       degreeA degreeB spare (isolated z zm) (eight z zm) (free z)
     obtain ⟨z,zm⟩ := card_pos.mp (show 0<I.card by change I.card=3 at ic; omega)
     obtain ⟨one,two,_⟩ := prof z zm
@@ -496,7 +514,7 @@ theorem adjacent_sevens_six_full_cut_86 (ht : G.CliqueFree 3) (order : Fintype.c
       have wi := (G.mem_neighborFinset _ _).mp (mem_inter.mp im).1
       have ny := fun m => avY w wa i m wi
       have imI : i∈I := mem_sdiff.mpr ⟨(mem_inter.mp im).2,fun m => (mem_union.mp m).elim nx ny⟩
-      have zero := (prof i imI).2.2
+      have zero := (prof i imI).2.2.1
       have it : w∈(A∩S)∩N i := mem_inter.mpr ⟨wm,(G.mem_neighborFinset _ _).mpr wi.symm⟩
       exact (notMem_empty w) (card_eq_zero.mp zero ▸ it)
     have csub : mask G C w⊆B∩R := by
