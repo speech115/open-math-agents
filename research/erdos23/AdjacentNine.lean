@@ -9815,20 +9815,20 @@ theorem regular_obstruction_from_88 (sat : Maximal (fun H : SimpleGraph V => H.C
   simp only [sum_const,card_univ,order,Nat.nsmul_eq_mul] at lt
   omega
 
-/-- In a positive-degree regular triangle-free graph whose neighborhoods are
-maximum independent sets, every open-neighborhood class has size at least
-three times the degree minus the order. -/
-theorem regular_twin_class (ht : G.CliqueFree 3) (d : ℕ) (positive : 0 < d)
-    (regular : ∀ x, G.degree x = d)
-    (alpha : ∀ I, Independent G I → I.card ≤ d) (v : V) :
+/-- A maximum-degree vertex whose neighbors also have maximum degree has
+a large twin class when its neighborhood is a maximum independent set. -/
+theorem local_twin_class (ht : G.CliqueFree 3) {d : ℕ} (positive : 0 < d)
+    (cap : ∀ x, G.degree x ≤ d)
+    (alpha : ∀ I : Finset V, (∀ x ∈ I, ∀ y ∈ I, ¬ G.Adj x y) → I.card ≤ d)
+    (v : V) (dv : G.degree v = d) (clean : ∀ j ∈ G.neighborFinset v, G.degree j = d) :
     3*d ≤ Fintype.card V + (univ.filter (fun x => G.neighborFinset x = G.neighborFinset v)).card := by
   classical
   let N (x : V) := G.neighborFinset x
   let I := N v
   let F := univ.filter (fun x => ∀ j ∈ I, x ∈ N j)
-  have size (x) : (N x).card = d := (G.card_neighborFinset_eq_degree x).trans (regular x)
-  have ni : I.Nonempty := card_pos.mp (positive.trans_eq (size v).symm)
-  have h := maximum_family G N I d (fun j _ => size j)
+  have size : I.card = d := (G.card_neighborFinset_eq_degree v).trans dv
+  have ni : I.Nonempty := card_pos.mp (positive.trans_eq size.symm)
+  have h := maximum_family G N I d (fun j hj => (G.card_neighborFinset_eq_degree j).trans (clean j hj))
     (fun j _ x hx y hy => neighbor_independent G ht j x y hx hy) alpha ni
   change 2*d ≤ (I.biUnion N).card + F.card at h
   have ub : I.biUnion N ⊆ Iᶜ := by
@@ -9841,15 +9841,23 @@ theorem regular_twin_class (ht : G.CliqueFree 3) (d : ℕ) (positive : 0 < d)
     refine ⟨mem_univ _,?_⟩
     have sub : N v ⊆ N x := fun j jv =>
       (G.mem_neighborFinset _ _).mpr ((G.mem_neighborFinset _ _).mp ((mem_filter.mp hx).2 j jv)).symm
-    exact (eq_of_subset_of_card_le sub ((size x).le.trans_eq (size v).symm)).symm
+    exact (eq_of_subset_of_card_le sub (((G.card_neighborFinset_eq_degree x).le.trans (cap x)).trans_eq size.symm)).symm
   have n := card_le_card ub
-  rw [card_compl,show I.card=d from size v] at n
+  rw [card_compl,size] at n
   have z := card_le_card twins
+  have dc := card_le_univ I
+  rw [size] at dc
   change 3*d ≤ Fintype.card V + (univ.filter (fun x => N x=N v)).card
-  have dcap := card_le_univ I
-  change I.card ≤ Fintype.card V at dcap
-  rw [show I.card=d from size v] at dcap
   omega
+
+/-- In a positive-degree regular triangle-free graph whose neighborhoods are
+maximum independent sets, every open-neighborhood class has size at least
+three times the degree minus the order. -/
+theorem regular_twin_class (ht : G.CliqueFree 3) (d : ℕ) (positive : 0 < d)
+    (regular : ∀ x, G.degree x = d)
+    (alpha : ∀ I, Independent G I → I.card ≤ d) (v : V) :
+    3*d ≤ Fintype.card V + (univ.filter (fun x => G.neighborFinset x = G.neighborFinset v)).card := by
+  exact local_twin_class G ht positive (fun x => (regular x).le) alpha v (regular v) (fun j _ => regular j)
 
 /-- An eight-regular triangle-free graph on 22 vertices either has an
 independent nine-set (whose cut leaves sixteen edges) or at most eleven
@@ -9896,6 +9904,324 @@ theorem maximal_types_from_88 (sat : Maximal (fun H : SimpleGraph V => H.CliqueF
   obtain ⟨_,regular⟩ := regular_obstruction_from_88 G sat order cap mass types bad
   obtain ⟨c,h⟩ := regular_eight_types_cut G sat.prop order regular (by omega)
   exact bad ⟨c,h.trans (by decide)⟩
+
+private noncomputable def rectangle (S T : Finset V) : ℕ :=
+  ∑ x ∈ S, ∑ y ∈ T, arc G x y
+
+omit [Fintype V] in
+private theorem rectangle_symm (S T : Finset V) : rectangle G S T = rectangle G T S := by
+  classical
+  unfold rectangle
+  rw [sum_comm]
+  exact sum_congr rfl fun y _ => sum_congr rfl fun x _ => by simp [arc,G.adj_comm x y]
+
+omit [Fintype V] in
+private theorem rectangle_union (A B T : Finset V) (ab : Disjoint A B) :
+    rectangle G (A ∪ B) T = rectangle G A T + rectangle G B T := by
+  classical
+  exact sum_union ab
+
+private theorem duplicate_rectangle (A B : Finset V) (ab : Disjoint A B)
+    (twins : ∀ x ∈ A, ∀ y ∈ A, G.neighborFinset x = G.neighborFinset y)
+    (even : 2 ∣ A.card) (base : 4 ∣ rectangle G B B) : 4 ∣ rectangle G (A ∪ B) (A ∪ B) := by
+  classical
+  obtain ha|ha := A.eq_empty_or_nonempty
+  · simpa [ha] using base
+  obtain ⟨r,hr⟩ := ha
+  have same (x) (hx : x ∈ A) (y) : arc G x y = arc G r y := by
+    have e : G.Adj x y ↔ G.Adj r y := by
+      rw [← G.mem_neighborFinset,← G.mem_neighborFinset,twins x hx r hr]
+    simp only [arc,if_congr e rfl rfl]
+  have no (x) (hx : x ∈ A) (y) (hy : y ∈ A) : arc G x y = 0 := by
+    have e := twins x hx y hy
+    have n : ¬ G.Adj x y := by rw [← G.mem_neighborFinset,e]; simp
+    simp [arc,n]
+  have zero : rectangle G A A = 0 := sum_eq_zero fun x hx => sum_eq_zero fun y hy => no x hx y hy
+  have cross : rectangle G A B = A.card * (∑ y ∈ B, arc G r y) := by
+    unfold rectangle
+    rw [sum_congr rfl (fun x hx => sum_congr rfl (fun y _ => same x hx y)),sum_const,Nat.nsmul_eq_mul]
+  rw [rectangle_union G _ _ _ ab,rectangle_symm G A (A ∪ B),rectangle_union G _ _ _ ab,
+    rectangle_symm G B (A ∪ B),rectangle_union G _ _ _ ab,rectangle_symm G B A,zero,zero_add,cross]
+  obtain ⟨k,hk⟩ := even
+  obtain ⟨m,hm⟩ := base
+  exact ⟨k*(∑ y ∈ B, arc G r y)+m, by rw [hk,hm]; simp only [Nat.mul_assoc,Nat.mul_add]; omega⟩
+
+/-- If at least k twin classes of size at least two partition 2k+1 vertices,
+they span an even number of edges. All except one class have even size. -/
+private theorem odd_twin_rectangle (X : Finset V) (k : ℕ) (size : X.card = 2*k+1)
+    (types : k ≤ (X.image (fun v => G.neighborFinset v)).card)
+    (twins : ∀ t ∈ X.image (fun v => G.neighborFinset v),
+      2 ≤ (X.filter (fun x => G.neighborFinset x = t)).card) : 4 ∣ rectangle G X X := by
+  classical
+  let N (x : V) := G.neighborFinset x
+  let J := X.image N
+  let F (t : Finset V) := X.filter (fun x => N x=t)
+  let w (t : Finset V) := (F t).card
+  change k ≤ J.card at types
+  change ∀ t ∈ J, 2 ≤ w t at twins
+  have total := sum_fiberwise_of_maps_to (s := X) (t := J) (g := N)
+    (fun x hx => mem_image_of_mem _ hx) (fun _ => (1:ℕ))
+  simp only [sum_const,Nat.nsmul_eq_mul,mul_one,size] at total
+  change ∑ t ∈ J, w t = 2*k+1 at total
+  have big : ∃ s ∈ J, 3 ≤ w s := by
+    by_contra! no
+    have all2 (t) (ht : t ∈ J) : w t = 2 := by have := twins t ht; have := no t ht; omega
+    rw [sum_congr rfl all2,sum_const,Nat.nsmul_eq_mul] at total
+    omega
+  obtain ⟨s,hs,ws⟩ := big
+  let P := J.erase s
+  have pair (t) (ht : t ∈ P) : w t = 2 := by
+    have tj := (mem_erase.mp ht).2
+    have wt := twins t tj
+    have count := sum_le_sum (s := P.erase t) (fun u hu => twins u ((mem_erase.mp ((mem_erase.mp hu).2)).2))
+    simp only [sum_const,Nat.nsmul_eq_mul] at count
+    have cs := card_erase_add_one hs
+    have ct := card_erase_add_one ht
+    have rs := sum_erase_add (s := J) w hs
+    have rt := sum_erase_add (s := P) w ht
+    change P.card+1=J.card at cs
+    change (∑ u ∈ P, w u)+w s=∑ u ∈ J, w u at rs
+    omega
+  have same (t) (x) (hx : x ∈ F t) (y) (hy : y ∈ F t) : N x = N y :=
+    (mem_filter.mp hx).2.trans (mem_filter.mp hy).2.symm
+  let subsetFor (K : Finset (Finset V)) := (insert s K).biUnion F
+  have inductiveBound (K : Finset (Finset V)) (sub : K ⊆ P) :
+      4 ∣ rectangle G (subsetFor K) (subsetFor K) := by
+    induction K using Finset.induction_on with
+    | empty =>
+        have no (x) (hx : x ∈ F s) (y) (hy : y ∈ F s) : arc G x y = 0 := by
+          have e := same s x hx y hy
+          have na : ¬ G.Adj x y := by rw [← G.mem_neighborFinset,show G.neighborFinset x=G.neighborFinset y from e]; simp
+          simp [arc,na]
+        have z : rectangle G (F s) (F s)=0 := sum_eq_zero fun x hx => sum_eq_zero fun y hy => no x hx y hy
+        simp [subsetFor,z]
+    | @insert t K fresh ih =>
+        have tp := sub (mem_insert_self _ _)
+        have ts := (mem_erase.mp tp).1
+        have small : K ⊆ P := fun x hx => sub (mem_insert_of_mem hx)
+        have sep : Disjoint (F t) (subsetFor K) := by
+          apply Finset.disjoint_left.mpr
+          intro x xt h
+          obtain ⟨u,hu,xu⟩ := mem_biUnion.mp h
+          have e : t = u := (mem_filter.mp xt).2.symm.trans (mem_filter.mp xu).2
+          subst u
+          exact (mem_insert.mp hu).elim ts fresh
+        have step := duplicate_rectangle G (F t) (subsetFor K) sep (same t)
+          (show 2 ∣ (F t).card by change 2 ∣ w t; rw [pair t tp]) (ih small)
+        rwa [show subsetFor (insert t K) = F t ∪ subsetFor K by
+          simp only [subsetFor,biUnion_insert]; exact union_left_comm _ _ _]
+  have eq : subsetFor P = X := by
+    have ins : insert s P = J := insert_erase hs
+    ext x
+    simp only [subsetFor,ins,mem_biUnion]
+    exact ⟨fun ⟨_,_,h⟩ => (mem_filter.mp h).1,fun hx =>
+      ⟨N x,mem_image_of_mem _ hx,mem_filter.mpr ⟨hx,rfl⟩⟩⟩
+  simpa [eq] using inductiveBound P (Subset.rfl)
+
+/-- If all deficient vertices form one twin class, the two possible
+degree profiles at 87 edges give the same parity contradiction. -/
+private theorem deficient_fiber_cut (ht : G.CliqueFree 3) (order : Fintype.card V = 22)
+    (types : 14 ≤ (univ.image (fun x => G.neighborFinset x)).card)
+    (L : Finset V) (l : V) (hl : l ∈ L) (D : Finset V)
+    (common : ∀ x ∈ L, G.neighborFinset x = D)
+    (profile : (L.card=1 ∧ D.card=6) ∨ (L.card=2 ∧ D.card=7))
+    (others : ∀ x ∉ L, G.degree x=8) : ∃ c : V → Bool, lossOn G univ c ≤ 34 := by
+  classical
+  let N (x : V) := G.neighborFinset x
+  let U := L ∪ D
+  let X := Uᶜ
+  let k := 8-L.card
+  have low (x) (hx : x ∈ L) : G.degree x = D.card :=
+    (G.card_neighborFinset_eq_degree x).symm.trans (congrArg Finset.card (common x hx))
+  have ld : Disjoint L D := Finset.disjoint_left.mpr fun x hx xd => by
+    have xx := (common x hx).symm ▸ xd
+    exact (G.loopless.irrefl x) ((G.mem_neighborFinset _ _).mp xx)
+  have off {x} (hx : x ∈ X) : x ∉ L := fun h => (mem_compl.mp hx) (mem_union_left _ h)
+  have clean {x} (hx : x ∈ X) {j} (hj : j ∈ N x) : j ∉ L := by
+    intro jl
+    have m : x ∈ G.neighborFinset j := (G.mem_neighborFinset _ _).mpr ((G.mem_neighborFinset _ _).mp hj).symm
+    exact (mem_compl.mp hx) (mem_union_right _ (common j jl ▸ m))
+  have unionAll : X ∪ U = univ := by ext x; simp [X]; exact em' _
+  have sep : Disjoint X U := disjoint_compl_left
+  have us : U.card = L.card + D.card := card_union_of_disjoint ld
+  have xs : X.card=2*k+1 := by
+    rw [show X.card = 22-U.card by simp [X,card_compl,order],us]
+    rcases profile with ⟨a,b⟩|⟨a,b⟩ <;> simp [k,a,b]
+  have cap (x) : G.degree x ≤ 8 := by
+    by_cases h : x ∈ L
+    · rw [low x h]; rcases profile with h|h <;> omega
+    · exact (others x h).le
+  let δ (x : V) := 8-G.degree x
+  have budget : ∑ x, δ x = 2 := by
+    have eq (x) : δ x = if x ∈ L then 8-D.card else 0 := by
+      by_cases h : x ∈ L <;> simp [δ,h,low,others]
+    rw [sum_congr rfl (fun x _ => eq x)]
+    simp only [sum_ite_mem,univ_inter,sum_const,Nat.nsmul_eq_mul]
+    rcases profile with ⟨a,b⟩|⟨a,b⟩ <;> simp [a,b]
+  have balance (I : Finset V) : (∑ x ∈ I, δ x) + (∑ x ∈ I, G.degree x) = I.card*8 := by
+    have h := sum_congr (s₁ := I) rfl (fun x _ =>
+      show δ x + G.degree x = 8 from Nat.sub_add_cancel (cap x))
+    simpa only [sum_add_distrib,sum_const,Nat.nsmul_eq_mul] using h
+  have mass := balance univ
+  rw [G.sum_degrees_eq_twice_card_edges,budget,card_univ,order] at mass
+  by_contra bad
+  have alpha (I : Finset V) (ind : ∀ x ∈ I, ∀ y ∈ I, ¬ G.Adj x y) : I.card ≤ 8 := by
+    have cut := independent_identity G I ind
+    have no : 34 < lossOn G univ (fun x => decide (x ∈ I)) := by
+      by_contra! h; exact bad ⟨_,h⟩
+    have h := balance I
+    have b : (∑ x ∈ I, δ x) ≤ 2 := (sum_le_sum_of_subset (subset_univ I)).trans_eq budget
+    omega
+  have close {v x} (hv : v ∈ X) (e : N x=N v) : x ∈ X := by
+    apply mem_compl.mpr
+    intro h
+    rcases mem_union.mp h with xl|xd
+    · have dEq := (G.card_neighborFinset_eq_degree x).symm.trans ((congrArg Finset.card e).trans (G.card_neighborFinset_eq_degree v))
+      rw [low x xl,others v (off hv)] at dEq
+      rcases profile with p|p <;> omega
+    · have m : x ∈ G.neighborFinset l := (common l hl).symm ▸ xd
+      have lx : l ∈ N x := (G.mem_neighborFinset _ _).mpr ((G.mem_neighborFinset _ _).mp m).symm
+      exact clean hv (e ▸ lx) hl
+  have twins (t) (hty : t ∈ X.image N) : 2 ≤ (X.filter (fun x => N x=t)).card := by
+    obtain ⟨v,hv,rfl⟩ := mem_image.mp hty
+    have b := local_twin_class G ht (by decide : 0 < 8) cap alpha v (others v (off hv))
+      (fun _ hj => others _ (clean hv hj))
+    rw [order] at b
+    have sub : univ.filter (fun x => N x = N v) ⊆ X.filter (fun x => N x = N v) := by
+      intro x h
+      exact mem_filter.mpr ⟨close hv (mem_filter.mp h).2,(mem_filter.mp h).2⟩
+    have z := card_le_card sub
+    change 3*8 ≤ 22 + (univ.filter (fun x => N x=N v)).card at b
+    omega
+  have many : k ≤ (X.image N).card := by
+    change 14 ≤ (univ.image N).card at types
+    rw [← unionAll,image_union] at types
+    have h := card_union_le (X.image N) (U.image N)
+    have sub : U.image N ⊆ insert D (D.image N) := by
+      intro t tm
+      obtain ⟨x,hx,rfl⟩ := mem_image.mp tm
+      rcases mem_union.mp hx with xl|xd
+      · exact mem_insert.mpr (Or.inl (common x xl))
+      · exact mem_insert_of_mem (mem_image_of_mem _ xd)
+    have b := card_le_card sub
+    have c := card_insert_le D (D.image N)
+    have m := card_image_le (s := D) (f := N)
+    unfold k
+    rcases profile with p|p <;> omega
+  have four := odd_twin_rectangle G X k xs many twins
+  have rowD (x) (hx : x ∈ D) : ∑ y ∈ X, arc G x y = k := by
+    have lx : x ∈ G.neighborFinset l := (common l hl).symm ▸ hx
+    have sub : L ⊆ N x := by
+      intro y yl
+      have xy : x ∈ G.neighborFinset y := (common y yl).symm ▸ hx
+      exact (G.mem_neighborFinset _ _).mpr ((G.mem_neighborFinset _ _).mp xy).symm
+    have e : X.filter (G.Adj x) = N x \ L := by
+      ext y
+      simp only [mem_filter,mem_sdiff]
+      constructor
+      · rintro ⟨yx,xy⟩
+        exact ⟨(G.mem_neighborFinset _ _).mpr xy,off yx⟩
+      · rintro ⟨xy,yl⟩
+        refine ⟨mem_compl.mpr (fun h => ?_),(G.mem_neighborFinset _ _).mp xy⟩
+        rcases mem_union.mp h with a|yd
+        · exact yl a
+        · exact neighbor_independent G ht l x y lx ((common l hl).symm ▸ yd) ((G.mem_neighborFinset _ _).mp xy)
+    have nx : (N x).card = 8 := (G.card_neighborFinset_eq_degree _).trans
+      (others x (fun xl => Finset.disjoint_left.mp ld xl hx))
+    simp only [arc,sum_boole,Nat.cast_id,e,card_sdiff_of_subset sub,nx,k]
+  have rowLow (x) (hx : x ∈ L) : ∑ y ∈ X, arc G x y = 0 := by
+    apply sum_eq_zero
+    intro y hy
+    have no : ¬ G.Adj x y := fun xy => clean hy ((G.mem_neighborFinset _ _).mpr xy.symm) hx
+    simp [arc,no]
+  have ux : rectangle G U X = 42 := by
+    rw [show U=L ∪ D from rfl,rectangle_union G _ _ _ ld]
+    change (∑ x ∈ L, ∑ y ∈ X, arc G x y) + (∑ x ∈ D, ∑ y ∈ X, arc G x y) = 42
+    rw [sum_eq_zero rowLow,zero_add,sum_congr rfl rowD,sum_const,Nat.nsmul_eq_mul]
+    rcases profile with ⟨a,b⟩|⟨a,b⟩ <;> simp [k,a,b]
+  have full : rectangle G univ X = X.card * 8 := by
+    rw [rectangle_symm]
+    simp only [rectangle,arc_sum,sum_congr rfl (fun x hx => others x (off hx)),sum_const,Nat.nsmul_eq_mul]
+  rw [← unionAll,rectangle_union G _ _ _ sep,ux,xs] at full
+  unfold k at full
+  rcases profile with p|p <;> omega
+
+/-- On 22 vertices a triangle-free graph with degree sequence 6,8,...,8
+and fourteen or more different open neighborhoods admits a seventeen-edge cut. -/
+theorem single_six_cut (ht : G.CliqueFree 3) (order : Fintype.card V = 22)
+    (l : V) (dl : G.degree l = 6) (others : ∀ x, x ≠ l → G.degree x = 8)
+    (types : 14 ≤ (univ.image (fun x => G.neighborFinset x)).card) :
+    ∃ c : V → Bool, lossOn G univ c ≤ 34 := by
+  classical
+  exact deficient_fiber_cut G ht order types {l} l (mem_singleton_self _) (G.neighborFinset l)
+    (fun x hx => by rw [mem_singleton.mp hx])
+    (Or.inl ⟨card_singleton _,(G.card_neighborFinset_eq_degree _).trans dl⟩)
+    (fun x hx => others x (fun e => hx (mem_singleton.mpr e)))
+
+/-- When the two degree-seven vertices share their open neighborhood,
+the seventeen-edge cut exists. All twenty other vertices have degree eight. -/
+theorem twin_sevens_cut (ht : G.CliqueFree 3) (order : Fintype.card V = 22)
+    (types : 14 ≤ (univ.image (fun x => G.neighborFinset x)).card)
+    (a b : V) (ab : a ≠ b) (da : G.degree a = 7) (twins : G.neighborFinset a=G.neighborFinset b)
+    (others : ∀ x, x ≠ a → x ≠ b → G.degree x=8) :
+    ∃ c : V → Bool, lossOn G univ c ≤ 34 := by
+  classical
+  exact deficient_fiber_cut G ht order types {a,b} a (mem_insert_self _ _) (G.neighborFinset a)
+    (fun x hx => (mem_insert.mp hx).elim (fun e => e ▸ rfl) (fun h => mem_singleton.mp h ▸ twins.symm))
+    (Or.inr ⟨card_pair ab,(G.card_neighborFinset_eq_degree _).trans da⟩)
+    (fun x hx => others x (fun e => hx (mem_insert.mpr (Or.inl e)))
+      (fun e => hx (mem_insert_of_mem (mem_singleton.mpr e))))
+
+#print axioms local_twin_class
+#print axioms single_six_cut
+#print axioms twin_sevens_cut
+
+/-- With 87 edges and degree at most eight, the only degree sequence still
+compatible with a counterexample has two sevens and twenty eights. -/
+theorem cap_eight_at_87 (ht : G.CliqueFree 3) (order : Fintype.card V = 22)
+    (mass : G.edgeFinset.card = 87) (cap : ∀ x, G.degree x ≤ 8)
+    (types : 14 ≤ (univ.image (fun x => G.neighborFinset x)).card) :
+    (∃ c : V → Bool, lossOn G univ c ≤ 34) ∨
+      (∃ a b : V, a ≠ b ∧ G.degree a = 7 ∧ G.degree b = 7 ∧
+        G.neighborFinset a ≠ G.neighborFinset b ∧ ∀ x, x ≠ a → x ≠ b → G.degree x = 8) := by
+  classical
+  by_cases cut : ∃ c : V → Bool, lossOn G univ c ≤ 34
+  · exact Or.inl cut
+  right
+  let δ (x : V) := 8-G.degree x
+  have sum := sum_congr (s₁ := (univ : Finset V)) rfl (fun x _ =>
+    show δ x + G.degree x = 8 from Nat.sub_add_cancel (cap x))
+  simp only [sum_add_distrib,G.sum_degrees_eq_twice_card_edges,mass,sum_const,card_univ,order,Nat.nsmul_eq_mul] at sum
+  have total : ∑ x, δ x=2 := by omega
+  have small (v) : δ v ≤ 2 := (single_le_sum (f := δ) (fun x _ => Nat.zero_le _) (mem_univ v)).trans_eq total
+  have one (v) : δ v ≤ 1 := by
+    by_contra! two
+    have dv : G.degree v = 6 := by have := small v; have := cap v; unfold δ at *; omega
+    have rest := sum_erase_add (s := univ) δ (mem_univ v)
+    have zero : ∑ x ∈ univ.erase v, δ x = 0 := by omega
+    have others (x) (ne : x ≠ v) : G.degree x = 8 := by
+      have b := single_le_sum (f := δ) (fun x _ => Nat.zero_le _) (mem_erase.mpr ⟨ne,mem_univ x⟩)
+      have c := cap x
+      rw [zero] at b
+      unfold δ at b
+      omega
+    exact cut (single_six_cut G ht order v dv others types)
+  have cases' (x) : G.degree x=7 ∨ G.degree x=8 := by have := one x; have := cap x; unfold δ at *; omega
+  have val (x) : δ x = if G.degree x=7 then 1 else 0 := by rcases cases' x with h|h <;> simp [δ,h]
+  have count : (univ.filter (fun x => G.degree x=7)).card = 2 := by
+    simpa only [sum_congr rfl (fun x _ => val x),sum_boole,Nat.cast_id] using total
+  obtain ⟨a,b,ab,pair⟩ := card_eq_two.mp count
+  have both (x) : G.degree x=7 ↔ x=a ∨ x=b := by
+    calc
+      G.degree x=7 ↔ x ∈ univ.filter (fun y => G.degree y=7) := by simp
+      _ ↔ x=a ∨ x=b := by rw [pair]; simp
+  have da := (both a).mpr (Or.inl rfl)
+  have db := (both b).mpr (Or.inr rfl)
+  have rest (x) (xa : x ≠ a) (xb : x ≠ b) : G.degree x=8 :=
+    (cases' x).resolve_left (fun h => ((both x).mp h).elim xa xb)
+  exact ⟨a,b,ab,da,db,fun eq => cut (twin_sevens_cut G ht order types a b ab da eq rest),rest⟩
+
+#print axioms cap_eight_at_87
 
 #print axioms extend_cut
 #print axioms adjacent_nines
