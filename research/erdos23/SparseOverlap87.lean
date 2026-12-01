@@ -1393,7 +1393,7 @@ private theorem incidence_swap (A B : Finset V) :
   rw [sum_comm]
   exact sum_congr rfl fun y _ => sum_congr rfl fun x _ => by rw [G.adj_comm x y]
 
-private theorem triple_twins (Z T : Finset V) (size : T.card=3)
+private theorem small_fiber_block (Z T : Finset V) (size : T.card≤3)
     (fiber : ∀ x ∈ T, 2 ≤ (Z.filter (fun y => G.neighborFinset y=G.neighborFinset x)).card)
     (closed : ∀ x ∈ T, ∀ y ∈ Z, G.neighborFinset y=G.neighborFinset x → y ∈ T) :
     ∀ x ∈ T, ∀ y ∈ T, G.neighborFinset x=G.neighborFinset y := by
@@ -1405,7 +1405,7 @@ private theorem triple_twins (Z T : Finset V) (size : T.card=3)
   have dis : Disjoint (F x) (F y) := disjoint_left.mpr fun z lx ly =>
     ne ((mem_filter.mp lx).2.symm.trans (mem_filter.mp ly).2)
   have le := card_le_card (union_subset (sub x hx) (sub y hy))
-  rw [card_union_of_disjoint dis,size] at le
+  rw [card_union_of_disjoint dis] at le
   have xx : 2 ≤ (F x).card := fiber x hx
   have yy : 2 ≤ (F y).card := fiber y hy
   omega
@@ -1592,7 +1592,7 @@ theorem three_common_cut (sat : Maximal (fun H : SimpleGraph V => H.CliqueFree 3
   have dclosed (x) (hx : x ∈ D) (y) (hy : y ∈ Z) (eq : N y=N x) : y ∈ D := by
     exact mem_sdiff.mpr ⟨hy,fun m => (mem_sdiff.mp hx).2 (mem_inter.mpr ⟨(relate eq c).mp (mem_inter.mp m).1,daz hx⟩)⟩
   have dt (x) (hx : x ∈ D) (y) (hy : y ∈ D) : N x=N y :=
-    triple_twins G Z D ds (fun z hz => fiber z (daz hz)) dclosed x hx y hy
+    small_fiber_block G Z D ds.le (fun z hz => fiber z (daz hz)) dclosed x hx y hy
   have id : IndependentIn G D := by
     intro x hx y hy e
     have m : y ∈ N x := (G.mem_neighborFinset _ _).mpr e
@@ -1735,8 +1735,8 @@ theorem three_common_cut (sat : Maximal (fun H : SimpleGraph V => H.CliqueFree 3
     have rclosed (x) (hx : x ∈ R) (y) (hy : y ∈ Z) (eq : N y=N x) : y ∈ R := by
       refine mem_sdiff.mpr ⟨mem_inter.mpr ⟨(relate eq c).mpr (mem_inter.mp (mem_sdiff.mp hx).1).1,hy⟩,?_⟩
       exact fun yw => (mem_sdiff.mp hx).2 (wclosed y yw x (rz hx) eq.symm)
-    have wt := triple_twins G Z W three (fun x hx => fiber x (az (wA hx))) wclosed
-    have rt := triple_twins G Z R rs (fun x hx => fiber x (rz hx)) rclosed
+    have wt := small_fiber_block G Z W three.le (fun x hx => fiber x (az (wA hx))) wclosed
+    have rt := small_fiber_block G Z R rs.le (fun x hx => fiber x (rz hx)) rclosed
     have binary (T : Finset V) (size : T.card=3) (tw : ∀ x ∈ T, ∀ y ∈ T, N x=N y) (v) :
         3 ∣ (N v ∩ T).card := by
       by_cases empty : N v ∩ T=∅
@@ -1799,6 +1799,926 @@ theorem cap_eight_two_common (sat : Maximal (fun H : SimpleGraph V => H.CliqueFr
 
 #print axioms three_common_cut
 #print axioms cap_eight_two_common
+
+/-- Between the two exclusive sets, saturation forces adjacency whenever
+the two clean neighborhoods are disjoint. -/
+theorem exclusive_iff_disjoint (sat : Maximal (fun H : SimpleGraph V => H.CliqueFree 3) G)
+    (a b p q : V) (hp : p ∈ G.neighborFinset a \ G.neighborFinset b)
+    (hq : q ∈ G.neighborFinset b \ G.neighborFinset a) :
+    let N (x : V) := G.neighborFinset x
+    let Z := (insert a (insert b (N a ∪ N b)))ᶜ
+    G.Adj p q ↔ Disjoint (N p ∩ Z) (N q ∩ Z) := by
+  classical
+  let N (x : V) := G.neighborFinset x
+  let Z := (insert a (insert b (N a ∪ N b)))ᶜ
+  change G.Adj p q ↔ Disjoint (N p ∩ Z) (N q ∩ Z)
+  have flip {x y : V} : x ∈ N y ↔ y ∈ N x := by simp [N,G.adj_comm]
+  constructor
+  · intro h
+    exact Finset.disjoint_left.mpr fun z l r => independent_neighbors G sat.prop p q z
+      ((G.mem_neighborFinset _ _).mpr h) (mem_inter.mp l).1 ((G.mem_neighborFinset _ _).mp (mem_inter.mp r).1)
+  · intro dis
+    by_contra no
+    have pq : p≠q := fun e => (mem_sdiff.mp hq).2 (e ▸ (mem_sdiff.mp hp).1)
+    obtain ⟨z,pz,qz⟩ := witness_of_nonedge G sat pq no
+    have za : z≠a := fun e => (mem_sdiff.mp hq).2 ((G.mem_neighborFinset _ _).mpr (e ▸ qz.symm))
+    have zb : z≠b := fun e => (mem_sdiff.mp hp).2 ((G.mem_neighborFinset _ _).mpr (e ▸ pz.symm))
+    have na : z ∉ N a := fun h => independent_neighbors G sat.prop a p z (mem_sdiff.mp hp).1 h pz
+    have nb : z ∉ N b := fun h => independent_neighbors G sat.prop b q z (mem_sdiff.mp hq).1 h qz
+    have zz : z ∈ Z := by simp [Z,za,zb,na,nb]
+    exact Finset.disjoint_left.mp dis (mem_inter.mpr ⟨(G.mem_neighborFinset _ _).mpr pz,zz⟩)
+      (mem_inter.mpr ⟨(G.mem_neighborFinset _ _).mpr qz,zz⟩)
+
+omit [Fintype V] in
+private theorem odd_total_full (P : Finset V) (r : V → ℕ)
+    (total : (∑ x ∈ P, r x)=15)
+    (values : ∀ x ∈ P, r x=1 ∨ r x=2 ∨ r x=4 ∨ r x=5) :
+    ∃ x ∈ P, r x=1 ∨ r x=5 := by
+  classical
+  by_contra! no
+  have even (x) (hx : x ∈ P) : 2 ∣ r x := by
+    have h := values x hx
+    have hn := no x hx
+    omega
+  have h := Finset.dvd_sum even
+  rw [total] at h
+  omega
+
+omit [Fintype V] in
+private theorem no_one_four_total (T : Finset V) (f : V → ℕ) (size : T.card=5)
+    (total : (∑ x ∈ T, f x)=15) (values : ∀ x ∈ T, f x=1 ∨ f x=4) : False := by
+  classical
+  have eq (x) (hx : x ∈ T) : f x=1+3*(if f x=4 then 1 else 0) := by
+    rcases values x hx with e|e <;> simp [e]
+  rw [sum_congr rfl eq,sum_add_distrib,sum_const,Nat.nsmul_eq_mul,size,← mul_sum] at total
+  omega
+
+#print axioms exclusive_iff_disjoint
+
+private noncomputable def incidences (T U : Finset V) : ℕ :=
+  ∑ x ∈ T, (G.neighborFinset x ∩ U).card
+
+private theorem loss_two_sides (L R : Finset V) (apart : Disjoint L R) :
+    lossOn G (L∪R) (fun x => decide (x ∈ L)) = incidences G L L+incidences G R R := by
+  classical
+  let cost (x y : V) : ℕ := if G.Adj x y ∧ (decide (x∈L) : Bool)=decide (y∈L) then 1 else 0
+  have row (T : Finset V) (x) : (∑ y ∈ T, if G.Adj x y then 1 else 0 : ℕ)=(G.neighborFinset x ∩ T).card := by
+    rw [sum_boole,Nat.cast_id]
+    congr 1; ext y; simp [and_comm]
+  have left (x) (hx : x ∈ L) : (∑ y ∈ L∪R,cost x y)=(G.neighborFinset x ∩ L).card := by
+    rw [sum_union apart,← row]
+    have eq := sum_congr (s₁:=L) rfl (fun y hy => show cost x y=(if G.Adj x y then 1 else 0) by simp [cost,hx,hy])
+    rw [eq,sum_eq_zero (s:=R) (fun y hy => by simp [cost,hx,Finset.disjoint_right.mp apart hy])]
+    omega
+  have right (x) (hx : x ∈ R) : (∑ y ∈ L∪R,cost x y)=(G.neighborFinset x ∩ R).card := by
+    have nx := Finset.disjoint_right.mp apart hx
+    rw [sum_union apart,← row,sum_eq_zero (fun y (hy : y∈L) => by simp [cost,nx,hy]),zero_add]
+    exact sum_congr rfl fun y hy => by simp [cost,nx,Finset.disjoint_right.mp apart hy]
+  change (∑ x ∈ L∪R, ∑ y ∈ L∪R,cost x y)=_
+  rw [sum_union apart,sum_congr rfl left,sum_congr rfl right]
+  rfl
+
+private theorem side_cost (A B : Finset V) (ab : Disjoint A B)
+    (ia : IndependentIn G A) (ib : IndependentIn G B) :
+    incidences G (A∪B) (A∪B)=2*incidences G A B := by
+  classical
+  have self (T : Finset V) (ind : IndependentIn G T) (x) (hx : x ∈ T) : G.neighborFinset x ∩ T=∅ :=
+    eq_empty_iff_forall_notMem.mpr fun y h => ind x hx y (mem_inter.mp h).2 ((G.mem_neighborFinset _ _).mp (mem_inter.mp h).1)
+  have left (x) (hx : x ∈ A) : (G.neighborFinset x ∩ (A∪B)).card=(G.neighborFinset x ∩ B).card := by
+    rw [inter_union_distrib_left,self A ia x hx,empty_union]
+  have right (x) (hx : x ∈ B) : (G.neighborFinset x ∩ (A∪B)).card=(G.neighborFinset x ∩ A).card := by
+    rw [inter_union_distrib_left,self B ib x hx,union_empty]
+  unfold incidences
+  rw [sum_union ab,sum_congr rfl left,sum_congr rfl right,incidence_swap G B A]
+  omega
+
+set_option maxHeartbeats 1200000 in
+private theorem middles_cut (ht : G.CliqueFree 3) (a b : V) (ab : a≠b)
+    (others : ∀ x, x≠a → x≠b → G.degree x=8)
+    (non : ¬ G.Adj a b) (count : (G.neighborFinset a ∩ G.neighborFinset b).card=2) :
+    let N (x : V) := G.neighborFinset x
+    let P := N a \ N b
+    let Q := N b \ N a
+    let Z := (insert a (insert b (N a ∪ N b)))ᶜ
+    let S (x : V) := N x ∩ Z
+    ∀ p ∈ P, ∀ q ∈ Q, ∀ i ∈ P, ∀ j ∈ Q,
+    P.card=5 → Q.card=5 → Z.card=8 → G.Adj p q →
+    (N p ∩ Q).card=3 → (N q ∩ P).card=3 →
+    (S p).card=4 → (S q).card=4 → (S i).card=2 → (S j).card=2 →
+    (∀ x ∈ P, G.Adj x j) → (∀ y ∈ Q, G.Adj i y) →
+    ∃ f : V → Bool, lossOn G univ f ≤ 32 := by
+  classical
+  let N (x : V) := G.neighborFinset x
+  let P := N a \ N b
+  let Q := N b \ N a
+  let C := N a ∩ N b
+  let Z := (insert a (insert b (N a ∪ N b)))ᶜ
+  let S (x : V) := N x ∩ Z
+  dsimp only
+  intro p hp q hq i hi j hj ps qs zs pq pr qr up vq si sj fj fi
+  let U := S p
+  let W := S q
+  change P.card=5 at ps
+  change Q.card=5 at qs
+  change Z.card=8 at zs
+  change U.card=4 at up
+  change W.card=4 at vq
+  have sep (x y) (e : G.Adj x y) : Disjoint (S x) (S y) :=
+    Finset.disjoint_left.mpr fun z h m => independent_neighbors G ht x y z ((G.mem_neighborFinset _ _).mpr e)
+      (mem_inter.mp h).1 ((G.mem_neighborFinset _ _).mp (mem_inter.mp m).1)
+  have uw : Disjoint U W := sep p q pq
+  have cover : U∪W=Z := eq_of_subset_of_card_le (union_subset inter_subset_right inter_subset_right)
+    (by rw [card_union_of_disjoint uw,up,vq,zs])
+  have comp (X Y T : Finset V) (cov : X∪Y=Z) (ss : T ⊆ Z) (dis : Disjoint X T) : T ⊆ Y := by
+    intro z hz
+    have m := ss hz
+    rw [← cov] at m
+    exact (mem_union.mp m).resolve_left (Finset.disjoint_right.mp dis hz)
+  have budget (T L : Finset V) (u v t : V) (ts : T.card=5) (ls : L.card=4)
+      (sz : (S v).card=2) (sub : S v ⊆ L) (lZ : L ⊆ Z) (row : L=S u)
+      (num : (N u ∩ T).card=3) (full : ∀ x ∈ T, G.Adj x v) (fresh : t ∉ T)
+      (away : ∀ z ∈ L, z ∉ N t) : incidences G (insert t T) L ≤ 4 := by
+    have val (x) (hx : x ∈ T) : (N x ∩ L).card ≤ 2 := by
+      have inc : N x ∩ L ⊆ L \ S v := fun z h => mem_sdiff.mpr ⟨(mem_inter.mp h).2,
+        Finset.disjoint_left.mp (sep x v (full x hx)) (mem_inter.mpr ⟨(mem_inter.mp h).1,lZ (mem_inter.mp h).2⟩)⟩
+      have le := card_le_card inc
+      rw [card_sdiff_of_subset sub,ls,sz] at le; exact le
+    have zero (x) (hx : x ∈ T∩N u) : N x ∩ L=∅ := eq_empty_iff_forall_notMem.mpr fun z h =>
+      Finset.disjoint_left.mp (sep x u ((G.mem_neighborFinset _ _).mp (mem_inter.mp hx).2).symm)
+        (mem_inter.mpr ⟨(mem_inter.mp h).1,lZ (mem_inter.mp h).2⟩) (row ▸ (mem_inter.mp h).2)
+    have split := sum_sdiff (f:=fun x => (N x ∩ L).card) (show T ∩ N u ⊆ T from inter_subset_left)
+    have outside : T \ (T ∩ N u)=T \ N u := by ext x; simp
+    have wt := sum_le_sum (s:=T \ N u) (f:=fun x => (N x ∩ L).card) (g:=fun _ => 2) (fun x h => val x (mem_sdiff.mp h).1)
+    have nk := card_sdiff_add_card_inter T (N u)
+    rw [inter_comm T (N u),num,ts] at nk
+    rw [outside,sum_eq_zero (s:=T∩N u) (fun x hx => by rw [zero x hx,card_empty])] at split
+    rw [sum_const,Nat.nsmul_eq_mul] at wt
+    have empty : N t ∩ L=∅ := eq_empty_iff_forall_notMem.mpr fun z h => away z (mem_inter.mp h).2 (mem_inter.mp h).1
+    change (∑ x ∈ insert t T,(N x ∩ L).card)≤4
+    rw [sum_insert fresh,empty,card_empty]; omega
+  have zm (z) : z ∈ Z ↔ z≠a ∧ z≠b ∧ z ∉ N a ∧ z ∉ N b := by simp [Z]
+  have sju := sep p j (fj p hp)
+  have siw := sep q i (fi q hq).symm
+  have bP : b ∉ P := fun h => non ((G.mem_neighborFinset _ _).mp (mem_sdiff.mp h).1)
+  have aQ : a ∉ Q := fun h => non ((G.mem_neighborFinset _ _).mp (mem_sdiff.mp h).1).symm
+  have cost1 := budget P W q j b ps vq sj (comp U W (S j) cover inter_subset_right sju)
+    inter_subset_right rfl qr fj bP (fun z h => ((zm z).mp (mem_inter.mp h).2).2.2.2)
+  have cost2 := budget Q U p i a qs up si (comp W U (S i) (by rwa [union_comm]) inter_subset_right siw)
+    inter_subset_right rfl pr (fun y h => (fi y h).symm) aQ (fun z h => ((zm z).mp (mem_inter.mp h).2).2.2.1)
+  let L := insert b P ∪ W
+  let R := insert a Q ∪ U
+  have iw (v) : IndependentIn G (S v) := fun x hx y hy => independent_neighbors G ht v x y (mem_inter.mp hx).1 (mem_inter.mp hy).1
+  have lifted (v t : V) : IndependentIn G (insert t (N v \ N t)) := by
+    intro x hx y hy
+    rcases mem_insert.mp hx with e|m <;> rcases mem_insert.mp hy with f|n
+    · subst x; subst y; exact G.loopless.irrefl _
+    · subst x; exact fun h => (mem_sdiff.mp n).2 ((G.mem_neighborFinset _ _).mpr h)
+    · subst y; exact fun h => (mem_sdiff.mp m).2 ((G.mem_neighborFinset _ _).mpr h.symm)
+    · exact independent_neighbors G ht v x y (mem_sdiff.mp m).1 (mem_sdiff.mp n).1
+  have leftDis : Disjoint (insert b P) W := Finset.disjoint_left.mpr (by
+    intro x hx h; have z := (zm x).mp (mem_inter.mp h).2
+    rcases mem_insert.mp hx with e|m
+    · exact z.2.1 e
+    · exact z.2.2.1 (mem_sdiff.mp m).1)
+  have rightDis : Disjoint (insert a Q) U := Finset.disjoint_left.mpr (by
+    intro x hx h; have z := (zm x).mp (mem_inter.mp h).2
+    rcases mem_insert.mp hx with e|m
+    · exact z.1 e
+    · exact z.2.2.2 (mem_sdiff.mp m).1)
+  have lr : Disjoint L R := Finset.disjoint_left.mpr (by
+    intro x hx hr
+    rcases mem_union.mp hx with l|w <;> rcases mem_union.mp hr with r|u
+    · rcases mem_insert.mp l with e|p <;> rcases mem_insert.mp r with f|q
+      · exact ab (f.symm.trans e)
+      · exact ((G.mem_neighborFinset _ _).mp (mem_sdiff.mp q).1).ne (e.symm)
+      · exact ((G.mem_neighborFinset _ _).mp (mem_sdiff.mp p).1).ne (f.symm)
+      · exact (mem_sdiff.mp q).2 (mem_sdiff.mp p).1
+    · exact Finset.disjoint_left.mp (show Disjoint (insert b P) U from
+        Finset.disjoint_left.mpr (fun x h z => (mem_insert.mp h).elim ((zm x).mp (mem_inter.mp z).2).2.1
+          (fun hp => ((zm x).mp (mem_inter.mp z).2).2.2.1 (mem_sdiff.mp hp).1))) l u
+    · exact (mem_insert.mp r).elim ((zm x).mp (mem_inter.mp w).2).1
+        (fun h => ((zm x).mp (mem_inter.mp w).2).2.2.2 (mem_sdiff.mp h).1)
+    · exact Finset.disjoint_right.mp uw w u)
+  have total : (L∪R)∪C=univ := by
+    ext x
+    have cov : x ∈ U ∨ x ∈ W ↔ x ∈ Z := by rw [← mem_union,cover]
+    simp only [L,R,P,Q,C,mem_union,mem_insert,mem_sdiff,mem_inter,mem_univ,iff_true]
+    have h := zm x
+    clear * - cov h
+    tauto
+  have apart : Disjoint (L∪R) C := Finset.disjoint_left.mpr (by
+    intro x h m
+    obtain ⟨ma,mb⟩ := mem_inter.mp m
+    rcases mem_union.mp h with l|r
+    · rcases mem_union.mp l with h|z
+      · rcases mem_insert.mp h with e|hp
+        · exact ((G.mem_neighborFinset _ _).mp mb).ne e.symm
+        · exact (mem_sdiff.mp hp).2 mb
+      · exact ((zm x).mp (mem_inter.mp z).2).2.2.1 ma
+    · rcases mem_union.mp r with h|z
+      · rcases mem_insert.mp h with e|hq
+        · exact ((G.mem_neighborFinset _ _).mp ma).ne e.symm
+        · exact (mem_sdiff.mp hq).2 ma
+      · exact ((zm x).mp (mem_inter.mp z).2).2.2.2 mb)
+  obtain ⟨f,le⟩ := extend_cut G (L∪R) C (fun x => decide (x∈L)) apart
+  have dl : incidences G L L=2*incidences G (insert b P) W := side_cost G _ _ leftDis (lifted a b) (iw q)
+  have dr : incidences G R R=2*incidences G (insert a Q) U := side_cost G _ _ rightDis (lifted b a) (iw p)
+  have degree (x) (hx : x ∈ C) : 2*(G.degree x/2)=8 := by
+    rw [others x ((G.mem_neighborFinset _ _).mp (mem_inter.mp hx).1).ne.symm
+      ((G.mem_neighborFinset _ _).mp (mem_inter.mp hx).2).ne.symm]
+  rw [total,loss_two_sides G L R lr,dl,dr,sum_congr rfl degree,sum_const,Nat.nsmul_eq_mul,show C.card=2 from count] at le
+  exact ⟨f,by omega⟩
+
+omit [Fintype V] in
+private theorem degree_counts (T : Finset V) (f : V → ℕ) (size : T.card=5)
+    (spec : ∀ x ∈ T, f x=1 ∨ f x=3 ∨ f x=5) :
+    let n (d : ℕ) := (T.filter (fun x => f x=d)).card
+    n 1+n 3+n 5=5 ∧ n 1+3*n 3+5*n 5=∑ x ∈ T,f x := by
+  classical
+  let flag (d : ℕ) (x : V) : ℕ := if f x=d then 1 else 0
+  have count (d) : (∑ x ∈ T, flag d x)=(T.filter (fun x => f x=d)).card := by simp [flag]
+  have a (x) (hx : x ∈ T) : flag 1 x+flag 3 x+flag 5 x=1 := by rcases spec x hx with e|e|e <;> simp [flag,e]
+  have b (x) (hx : x ∈ T) : flag 1 x+3*flag 3 x+5*flag 5 x=f x := by rcases spec x hx with e|e|e <;> simp [flag,e]
+  have u := sum_congr rfl a
+  have v := sum_congr rfl b
+  simp only [sum_add_distrib,sum_const,Nat.nsmul_eq_mul,mul_one,size,count] at u
+  simp only [sum_add_distrib,← mul_sum,count] at v
+  exact ⟨u,v⟩
+
+/-- Pairwise distinct closed two-sets in a set B use two vertices each. -/
+private theorem two_sets_bound (Z B : Finset V) (family : Finset (Finset V))
+    (inside : B ⊆ Z) (fiber : ∀ z ∈ Z, 2 ≤ (Z.filter (fun x => G.neighborFinset x=G.neighborFinset z)).card)
+    (sub : ∀ t ∈ family, t ⊆ B) (two : ∀ t ∈ family, t.card=2)
+    (closed : ∀ t ∈ family, ∀ z ∈ t, ∀ x ∈ Z, G.neighborFinset x=G.neighborFinset z → x ∈ t) :
+    2*family.card≤B.card := by
+  classical
+  have sep : (family : Set (Finset V)).PairwiseDisjoint id := by
+    intro t ht u hu ne
+    apply Finset.disjoint_left.mpr
+    intro z zt zu
+    let F := Z.filter (fun x => G.neighborFinset x=G.neighborFinset z)
+    have le : 2≤F.card := fiber z (inside (sub t ht zt))
+    have eq (w) (hw : w ∈ family) (zw : z ∈ w) : F=w := eq_of_subset_of_card_le
+      (fun x h => closed w hw z zw x (mem_filter.mp h).1 (mem_filter.mp h).2) (by rw [two w hw]; exact le)
+    exact ne ((eq t ht zt).symm.trans (eq u hu zu))
+  have inc : family.biUnion id ⊆ B := by
+    intro x m; obtain ⟨t,ht,xt⟩ := mem_biUnion.mp m; exact sub t ht xt
+  have h := card_le_card inc
+  rw [card_biUnion sep] at h
+  change (∑ t ∈ family,t.card)≤B.card at h
+  rw [sum_congr rfl two,sum_const,Nat.nsmul_eq_mul] at h
+  omega
+
+private theorem no_middle_row_types (P Q Z : Finset V) (r s : V → ℕ) (S : V → Finset V)
+    (zs : Z.card=8) (sub : ∀ x, S x ⊆ Z)
+    (fiber : ∀ z ∈ Z, 2 ≤ (Z.filter (fun x => G.neighborFinset x=G.neighborFinset z)).card)
+    (same : ∀ x ∈ Z, ∀ y ∈ Z, G.neighborFinset x=G.neighborFinset y → ∀ v, x ∈ S v ↔ y ∈ S v)
+    (pr : ∀ p ∈ P, (S p).card+r p=7) (qs : ∀ q ∈ Q, (S q).card+s q=7)
+    (pVals : ∀ p ∈ P, r p=1 ∨ r p=5) (qVals : ∀ q ∈ Q, s q=3 ∨ s q=5)
+    (pf : (P.filter (fun x => r x=5)).card=3) (qf : (Q.filter (fun x => s x=5)).card=1)
+    (avoid : ∀ x ∈ P, ∀ y ∈ Q, r x=5 ∨ s y=5 → Disjoint (S x) (S y)) :
+    (P.image S).card+(Q.image S).card≤6 := by
+  classical
+  let F := P.filter (fun x => r x=5)
+  let M := Q.filter (fun x => s x=3)
+  obtain ⟨j,mj⟩ := card_pos.mp (show 0 < (Q.filter (fun x => s x=5)).card by omega)
+  obtain ⟨jq,sj⟩ := mem_filter.mp mj
+  have single := card_le_one.mp qf.le
+  have pj := qs j jq
+  have sizeJ : (S j).card=2 := by omega
+  have inclP : P.image S ⊆ insert (Z \ S j) (F.image S) := by
+    intro t m; obtain ⟨x,hx,rfl⟩ := mem_image.mp m
+    rcases pVals x hx with l|f
+    · have z := pr x hx
+      have inc : S x ⊆ Z \ S j := fun v h => mem_sdiff.mpr ⟨sub x h,Finset.disjoint_left.mp (avoid x hx j jq (Or.inr sj)) h⟩
+      have eq := eq_of_subset_of_card_le inc (by rw [card_sdiff_of_subset (sub j),zs,sizeJ]; omega)
+      exact mem_insert.mpr (Or.inl eq)
+    · exact mem_insert_of_mem (mem_image_of_mem _ (mem_filter.mpr ⟨hx,f⟩))
+  have inclQ : Q.image S ⊆ insert (S j) (M.image S) := by
+    intro t m; obtain ⟨x,hx,rfl⟩ := mem_image.mp m
+    rcases qVals x hx with mid|high
+    · exact mem_insert_of_mem (mem_image_of_mem _ (mem_filter.mpr ⟨hx,mid⟩))
+    · exact mem_insert.mpr (Or.inl (congrArg S (single x (mem_filter.mpr ⟨hx,high⟩) j mj)))
+  have pbound := (card_le_card inclP).trans (card_insert_le _ _)
+  have qbound := (card_le_card inclQ).trans (card_insert_le _ _)
+  obtain ⟨i,mi⟩ := card_pos.mp (show 0<F.card from pf ▸ (by decide : 0<3))
+  have ip := (mem_filter.mp mi).1
+  have ri := (mem_filter.mp mi).2
+  have isize : (S i).card=2 := by have h := pr i ip; omega
+  let B := Z \ S i
+  have bs : B.card=6 := by change (Z \ S i).card=6; rw [card_sdiff_of_subset (sub i),zs,isize]
+  have subB (x) (hx : x ∈ Q) : S x ⊆ B := fun y m =>
+    mem_sdiff.mpr ⟨sub x m,Finset.disjoint_right.mp (avoid i ip x hx (Or.inl ri)) m⟩
+  have sz (x) (hx : x ∈ M) : (S x).card=4 := by
+    obtain ⟨h,m⟩ := mem_filter.mp hx; have u := qs x h; omega
+  by_cases one : (F.image S).card≤1
+  · let omitRow (x : V) := B \ S x
+    let family := M.image omitRow
+    have bound := two_sets_bound G Z B family sdiff_subset fiber
+      (by intro t h; obtain ⟨_,_,rfl⟩ := mem_image.mp h; exact sdiff_subset)
+      (by intro t h; obtain ⟨x,hx,rfl⟩ := mem_image.mp h; change (B \ S x).card=2
+          rw [card_sdiff_of_subset (subB x (mem_filter.mp hx).1),bs,sz x hx])
+      (by intro t ht z hz y hy eq
+          obtain ⟨x,hx,rfl⟩ := mem_image.mp ht
+          obtain ⟨zb,no⟩ := mem_sdiff.mp hz
+          exact mem_sdiff.mpr ⟨mem_sdiff.mpr ⟨hy,fun m => (mem_sdiff.mp zb).2 ((same y hy z (mem_sdiff.mp zb).1 eq i).mp m)⟩,
+            fun m => no ((same y hy z (mem_sdiff.mp zb).1 eq x).mp m)⟩)
+    have inc : M.image S ⊆ family.image (fun t => B \ t) := by
+      intro t m; obtain ⟨x,hx,rfl⟩ := mem_image.mp m
+      refine mem_image.mpr ⟨_,mem_image_of_mem omitRow hx,?_⟩
+      ext z; simp only [omitRow,mem_sdiff]
+      have h := subB x (mem_filter.mp hx).1
+      constructor
+      · tauto
+      · exact fun h' => ⟨h h',fun v => v.2 h'⟩
+    have le := (card_le_card inc).trans card_image_le
+    omega
+  · obtain ⟨u,hu,v,hv,ne⟩ := Finset.one_lt_card.mp (show 1<(F.image S).card by omega)
+    obtain ⟨x,hx,rfl⟩ := mem_image.mp hu
+    obtain ⟨y,hy,rfl⟩ := mem_image.mp hv
+    have two (t) (ht : t ∈ F) : (S t).card=2 := by
+      obtain ⟨h,f⟩ := mem_filter.mp ht; have u := pr t h; omega
+    have dis : Disjoint (S x) (S y) := by
+      apply Finset.disjoint_left.mpr
+      intro z zx zy
+      let T := Z.filter (fun t => G.neighborFinset t=G.neighborFinset z)
+      have lo : 2≤T.card := fiber z (sub x zx)
+      have eq (t) (ht : t ∈ F) (zt : z ∈ S t) : T=S t := eq_of_subset_of_card_le
+        (fun w m => (same w (mem_filter.mp m).1 z (sub t zt) (mem_filter.mp m).2 t).mpr zt) (by rw [two t ht]; exact lo)
+      exact ne ((eq x hx zx).symm.trans (eq y hy zy))
+    have pair := card_union_of_disjoint dis
+    rw [two x hx,two y hy] at pair
+    have only (t) (ht : t ∈ M) : S t=Z \ (S x ∪ S y) := by
+      have inc : S t ⊆ Z \ (S x ∪ S y) := fun z h => mem_sdiff.mpr ⟨sub t h,fun m =>
+        (mem_union.mp m).elim
+          (fun zx => Finset.disjoint_left.mp (avoid x (mem_filter.mp hx).1 t (mem_filter.mp ht).1 (Or.inl (mem_filter.mp hx).2)) zx h)
+          (fun zy => Finset.disjoint_left.mp (avoid y (mem_filter.mp hy).1 t (mem_filter.mp ht).1 (Or.inl (mem_filter.mp hy).2)) zy h)⟩
+      exact eq_of_subset_of_card_le inc (by rw [card_sdiff_of_subset (union_subset (sub x) (sub y)),zs,pair,sz t ht])
+    have mBound : (M.image S).card≤1 := Finset.card_le_one.mpr (by
+      intro v hv w hw
+      obtain ⟨i,hi,rfl⟩ := mem_image.mp hv
+      obtain ⟨j,hj,rfl⟩ := mem_image.mp hw
+      exact (only i hi).trans (only j hj).symm)
+    have fBound : (F.image S).card≤3 := card_image_le.trans pf.le
+    omega
+
+set_option maxHeartbeats 2400000 in
+/-- If the seventeen-edge cut fails at overlap two, each omitted clean pair
+sees four clean vertices, the exclusive sets have seventeen edges between them, and at most thirteen neighborhood types occur. -/
+theorem two_common_obstruction (sat : Maximal (fun H : SimpleGraph V => H.CliqueFree 3) G)
+    (order : Fintype.card V=22) (mass : G.edgeFinset.card=87) (a b : V) (ab : a≠b)
+    (da : G.degree a=7) (db : G.degree b=7) (others : ∀ x, x≠a → x≠b → G.degree x=8)
+    (count : (G.neighborFinset a ∩ G.neighborFinset b).card=2) :
+    let N (x : V) := G.neighborFinset x
+    let Z := (insert a (insert b (N a ∪ N b)))ᶜ
+    let E := ∑ x ∈ N a \ N b, (N x ∩ (N b \ N a)).card
+    (∃ f : V → Bool, lossOn G univ f ≤ 34) ∨
+      ∀ c ∈ N a ∩ N b, ∀ d ∈ Z \ (N c ∩ Z),
+        let k := (N d ∩ Z).card
+        k=4 ∧ E=17 ∧ (univ.image N).card≤13 := by
+  classical
+  dsimp only
+  by_cases bad : ∃ f : V → Bool, lossOn G univ f ≤ 34
+  · exact Or.inl bad
+  right
+  intro c hc d hd
+  have ht := sat.prop
+  let N (x : V) := G.neighborFinset x
+  let P := N a \ N b
+  let Q := N b \ N a
+  let C := N a ∩ N b
+  let K : Finset V := {a,b}
+  let Z := (insert a (insert b (N a ∪ N b)))ᶜ
+  let S (v : V) := N v ∩ Z
+  let r (x : V) := (N x ∩ Q).card
+  let s (y : V) := (N y ∩ P).card
+  let E := ∑ x ∈ P, r x
+  have ec : (∑ y ∈ Q, s y)=E := incidence_swap G Q P
+  have cs : C.card=2 := count
+  obtain ⟨non,zs,left,right⟩ := sparse_geometry G ht order a b ab da db others (by decide : 0<2) count
+  change Z.card=8 at zs
+  change ∀ x ∈ P, (S x).card+r x=7 at left
+  change ∀ y ∈ Q, (S y).card+s y=7 at right
+  have zm (x) : x ∈ Z ↔ x≠a ∧ x≠b ∧ x ∉ N a ∧ x ∉ N b := by simp [Z]
+  have alt {x y : V} : x ∈ N y ↔ y ∈ N x := by simp [N,G.adj_comm]
+  have sa : (N a).card=7 := (G.card_neighborFinset_eq_degree _).trans da
+  have sb : (N b).card=7 := (G.card_neighborFinset_eq_degree _).trans db
+  have ps : P.card=5 := by
+    have h := card_sdiff_add_card_inter (N a) (N b)
+    change P.card+C.card=(N a).card at h; omega
+  have qs : Q.card=5 := by
+    have h := card_sdiff_add_card_inter (N b) (N a)
+    rw [inter_comm (N b) (N a)] at h
+    change Q.card+C.card=(N b).card at h; omega
+  have cap (x) : G.degree x ≤ 8 := by
+    by_cases xa : x=a
+    · rw [xa,da]; decide
+    by_cases xb : x=b
+    · rw [xb,db]; decide
+    exact (others x xa xb).le
+  have alpha := obstruction_independent_bound G order mass cap bad
+  have fiber := clean_fiber G ht order a b da db others cap alpha Z zm
+  change ∀ z ∈ Z, 2 ≤ (Z.filter (fun x => N x=N z)).card at fiber
+  obtain ⟨lp,rq,compat⟩ := exclusive_profile G sat order mass a b ab non da db others bad
+  have rp (x) (hx : x ∈ P) : 0<r x := by
+    obtain ⟨y,hy,xy⟩ := lp x hx
+    exact card_pos.mpr ⟨y,mem_inter.mpr ⟨(G.mem_neighborFinset _ _).mpr xy,hy⟩⟩
+  have sq (y) (hy : y ∈ Q) : 0<s y := by
+    obtain ⟨x,hx,xy⟩ := rq y hy
+    exact card_pos.mpr ⟨x,mem_inter.mpr ⟨(G.mem_neighborFinset _ _).mpr xy.symm,hx⟩⟩
+  have rule (x) (hx : x ∈ P) (y) (hy : y ∈ Q) (xy : G.Adj x y) : 6≤r x+s y := by
+    have z := (compat x hx y hy xy).1
+    change 8≤r x+s y+C.card at z; omega
+  have c6 (c) (hc : c ∈ C) : (S c).card=6 := (shared_row G ht a b ab others Z zm c hc).2
+  change c ∈ C at hc
+  let A := S c
+  -- The two clean vertices omitted by the common neighbor form one twin class.
+  let D := Z \ A
+  have asize : A.card=6 := c6 c hc
+  have ds : D.card=2 := by
+    change (Z \ (N c ∩ Z)).card=2
+    rw [card_sdiff_of_subset inter_subset_right,zs,c6 c hc]
+  have daz : D ⊆ Z := sdiff_subset
+  have az : A ⊆ Z := inter_subset_right
+  have relate {x y : V} (eq : N x=N y) (v) : x ∈ N v ↔ y ∈ N v := by rw [alt (x:=x),alt (x:=y),eq]
+  have dclosed (x) (hx : x ∈ D) (y) (hy : y ∈ Z) (eq : N y=N x) : y ∈ D := by
+    exact mem_sdiff.mpr ⟨hy,fun m => (mem_sdiff.mp hx).2 (mem_inter.mpr ⟨(relate eq c).mp (mem_inter.mp m).1,daz hx⟩)⟩
+  have dt (x) (hx : x ∈ D) (y) (hy : y ∈ D) : N x=N y :=
+    small_fiber_block G Z D (by omega) (fun z hz => fiber z (daz hz)) dclosed x hx y hy
+  have id : IndependentIn G D := by
+    intro x hx y hy e
+    have m : y ∈ N x := (G.mem_neighborFinset _ _).mpr e
+    rw [dt x hx y hy] at m
+    exact G.loopless.irrefl y ((G.mem_neighborFinset _ _).mp m)
+  change d ∈ D at hd
+  let W := S d
+  let k := W.card
+  have wA : W ⊆ A := by
+    intro z h
+    by_contra no
+    exact id d hd z (mem_sdiff.mpr ⟨(mem_inter.mp h).2,no⟩) ((G.mem_neighborFinset _ _).mp (mem_inter.mp h).1)
+  have decZ : D ∪ A=Z := sdiff_union_of_subset az
+  have dj : Disjoint D A := sdiff_disjoint
+  have rowD (x) (hx : x ∈ D) : S x=W := by unfold S W; rw [dt x hx d hd]
+  have rowA (x) (hx : x ∈ A) : S x=N x ∩ D := by
+    ext z; constructor
+    · intro h
+      refine mem_inter.mpr ⟨(mem_inter.mp h).1,mem_sdiff.mpr ⟨(mem_inter.mp h).2,?_⟩⟩
+      intro m
+      exact independent_neighbors G ht c x z (mem_inter.mp hx).1 (mem_inter.mp m).1 ((G.mem_neighborFinset _ _).mp (mem_inter.mp h).1)
+    · intro h; exact mem_inter.mpr ⟨(mem_inter.mp h).1,daz (mem_inter.mp h).2⟩
+  have innerD (x) (hx : x ∈ D) : N x ∩ A=W := by
+    ext z
+    rw [← rowD x hx]
+    exact ⟨fun h => mem_inter.mpr ⟨(mem_inter.mp h).1,az (mem_inter.mp h).2⟩,
+      fun h => mem_inter.mpr ⟨(mem_inter.mp h).1,wA (rowD x hx ▸ h)⟩⟩
+  have innerA : (∑ x ∈ A, (S x).card)=2*k := by
+    rw [sum_congr rfl (fun x hx => congrArg Finset.card (rowA x hx)),incidence_swap G A D,
+      sum_congr rfl (fun x hx => congrArg Finset.card (innerD x hx)),sum_const,Nat.nsmul_eq_mul,ds]
+  have inner : (∑ x ∈ Z, (S x).card)=4*k := by
+    rw [← decZ,sum_union dj,sum_congr rfl (fun x hx => congrArg Finset.card (rowD x hx)),innerA,
+      sum_const,Nat.nsmul_eq_mul,ds]
+    change 2*k+2*k=4*k; omega
+  have all : (∑ v, (S v).card)=64 := by
+    change (∑ v, (G.neighborFinset v ∩ Z).card)=64
+    rw [incidence_swap G univ Z]
+    simp only [inter_univ,G.card_neighborFinset_eq_degree]
+    rw [sum_congr rfl (fun z hz => others z ((zm z).mp hz).1 ((zm z).mp hz).2.1),sum_const,Nat.nsmul_eq_mul,zs]
+  have sumsP := sum_congr (s₁:=P) rfl left
+  have sumsQ := sum_congr (s₁:=Q) rfl right
+  rw [sum_add_distrib,sum_const,Nat.nsmul_eq_mul,ps] at sumsP
+  rw [sum_add_distrib,sum_const,Nat.nsmul_eq_mul,qs,ec] at sumsQ
+  change (∑ x ∈ P, (S x).card)+E=5*7 at sumsP
+  have part : (((K∪P)∪Q)∪C)∪Z=univ := by ext z; simp [K,P,Q,C,Z]; tauto
+  have outside (x) (hx : x ∈ K) : x ∉ N a ∧ x ∉ N b := by
+    have ba : ¬ G.Adj b a := fun h => non h.symm
+    rcases (show x=a ∨ x=b by simpa [K] using hx) with e|e <;> rw [e] <;> simp [N,non,ba]
+  have dis1 : Disjoint K P := disjoint_left.mpr fun x hk hp => (outside x hk).1 (mem_sdiff.mp hp).1
+  have dis2 : Disjoint (K∪P) Q := disjoint_left.mpr fun x hx hq => (mem_union.mp hx).elim
+    (fun h => (outside x h).2 (mem_sdiff.mp hq).1) (fun h => (mem_sdiff.mp hq).2 (mem_sdiff.mp h).1)
+  have dis3 : Disjoint ((K∪P)∪Q) C := disjoint_left.mpr fun x hx hc => (mem_union.mp hx).elim
+    (fun h => (mem_union.mp h).elim (fun hk => (outside x hk).1 (mem_inter.mp hc).1)
+      (fun hp => (mem_sdiff.mp hp).2 (mem_inter.mp hc).2)) (fun hq => (mem_sdiff.mp hq).2 (mem_inter.mp hc).1)
+  have dis4 : Disjoint (((K∪P)∪Q)∪C) Z := by
+    apply Finset.disjoint_left.mpr
+    intro x hx hz
+    obtain ⟨xa,xb,na,nb⟩ := (zm x).mp hz
+    simp [K,P,Q,C,xa,xb,na,nb] at hx
+  have zeroK (x) (hx : x ∈ K) : (S x).card=0 := by
+    apply card_eq_zero.mpr
+    apply eq_empty_iff_forall_notMem.mpr
+    intro z h
+    obtain ⟨_,_,na,nb⟩ := (zm z).mp (mem_inter.mp h).2
+    rcases (show x=a ∨ x=b by simpa [K] using hx) with rfl|rfl
+    · exact na (mem_inter.mp h).1
+    · exact nb (mem_inter.mp h).1
+  rw [← part,sum_union dis4,sum_union dis3,sum_union dis2,sum_union dis1,sum_eq_zero zeroK,
+    sum_congr rfl c6,sum_const,Nat.nsmul_eq_mul,cs,inner] at all
+  -- Count incidences between the nine clean vertices and each part of the graph.
+  have equation : E=9+2*k := by omega
+  change k=4 ∧ E=17 ∧ (univ.image N).card≤13
+  have wclosed (x) (hx : x ∈ W) (y) (hy : y ∈ Z) (eq : N y=N x) : y ∈ W :=
+    mem_inter.mpr ⟨(relate eq d).mpr (mem_inter.mp hx).1,hy⟩
+  let R := A \ W
+  have rz : R ⊆ Z := fun x h => az (mem_sdiff.mp h).1
+  have rs : R.card=6-k := by change (A \ W).card=6-k; rw [card_sdiff_of_subset wA,asize]
+  have rclosed (x) (hx : x ∈ R) (y) (hy : y ∈ Z) (eq : N y=N x) : y ∈ R := by
+    refine mem_sdiff.mpr ⟨mem_inter.mpr ⟨(relate eq c).mpr (mem_inter.mp (mem_sdiff.mp hx).1).1,hy⟩,?_⟩
+    exact fun yw => (mem_sdiff.mp hx).2 (wclosed y yw x (rz hx) eq.symm)
+  have noSingle (T : Finset V) (inside : T ⊆ Z)
+      (closed : ∀ x ∈ T, ∀ y ∈ Z, N y=N x → y ∈ T) : T.card≠1 := by
+    intro one
+    obtain ⟨x,hx⟩ := card_pos.mp (show 0<T.card by omega)
+    have inc : Z.filter (fun y => N y=N x) ⊆ T := fun y hm => closed x hx y (mem_filter.mp hm).1 (mem_filter.mp hm).2
+    have h := (fiber x (inside hx)).trans (card_le_card inc)
+    omega
+  have nw : k≠1 := noSingle W (wA.trans az) wclosed
+  have nr := noSingle R rz rclosed
+  have lim : k≤6 := (card_le_card wA).trans asize.le
+  have nz : k≠0 := by
+    intro zero
+    have ine : IndependentIn G Z := by
+      intro x hx y hy e
+      have val := single_le_sum (s:=Z) (f:=fun z => (S z).card) (fun _ _ => Nat.zero_le _) hx
+      have pos : 0<(S x).card := card_pos.mpr ⟨y,mem_inter.mpr ⟨(G.mem_neighborFinset _ _).mpr e,hy⟩⟩
+      omega
+    have add : IndependentIn G (insert a Z) := by
+      intro x hx y hy
+      rcases mem_insert.mp hx with e|h <;> rcases mem_insert.mp hy with f|m
+      · subst x; subst y; exact G.loopless.irrefl _
+      · subst x; exact fun h => ((zm y).mp m).2.2.1 ((G.mem_neighborFinset _ _).mpr h)
+      · subst y; exact fun h' => ((zm x).mp h).2.2.1 ((G.mem_neighborFinset _ _).mpr h'.symm)
+      · exact ine x h y m
+    have ub := alpha _ add
+    rw [card_insert_of_notMem (fun h => ((zm a).mp h).1 rfl),zs] at ub
+    omega
+  have partAdj (x) (hx : x ∈ P) (y) (hy : y ∈ Q) : G.Adj x y ↔ Disjoint (S x) (S y) :=
+    exclusive_iff_disjoint G sat a b x y hx hy
+  have ru (x) : r x≤5 := (card_le_card inter_subset_right).trans qs.le
+  have su (x) : s x≤5 := (card_le_card inter_subset_right).trans ps.le
+  have fullP (x) (hx : r x=5) (y) (hy : y ∈ Q) : G.Adj x y := by
+    have eq : N x ∩ Q=Q := eq_of_subset_of_card_le inter_subset_right (by change Q.card≤r x; omega)
+    exact (G.mem_neighborFinset _ _).mp ((inter_eq_right.mp eq) hy)
+  have fullQ (y) (hy : s y=5) (x) (hx : x ∈ P) : G.Adj x y := by
+    have eq : N y ∩ P=P := eq_of_subset_of_card_le inter_subset_right (by change P.card≤s y; omega)
+    exact ((G.mem_neighborFinset _ _).mp ((inter_eq_right.mp eq) hx)).symm
+  have noSix : k≠6 := by
+    intro six
+    have wa : W=A := eq_of_subset_of_card_le wA (by change A.card≤k; omega)
+    have avoid (t) (tc : t ∈ C) : d ∉ N t := by
+      intro adj
+      have inc : W ⊆ Z \ S t := by
+        intro v hv
+        exact mem_sdiff.mpr ⟨(mem_inter.mp hv).2,fun m => independent_neighbors G ht d t v
+          (alt.mp adj) (mem_inter.mp hv).1 ((G.mem_neighborFinset _ _).mp (mem_inter.mp m).1)⟩
+      have le := card_le_card inc
+      rw [card_sdiff_of_subset (show S t ⊆ Z from inter_subset_right),zs,c6 t tc] at le
+      change k≤8-6 at le; omega
+    obtain ⟨dza,dzb,na,nb⟩ := (zm d).mp (daz hd)
+    obtain ⟨x,dx,ax⟩ := witness_of_nonedge G sat dza (fun e => na ((G.mem_neighborFinset _ _).mpr e.symm))
+    obtain ⟨y,dy,by'⟩ := witness_of_nonedge G sat dzb (fun e => nb ((G.mem_neighborFinset _ _).mpr e.symm))
+    have xp : x ∈ P := mem_sdiff.mpr ⟨(G.mem_neighborFinset _ _).mpr ax,fun h =>
+      avoid x (mem_inter.mpr ⟨(G.mem_neighborFinset _ _).mpr ax,h⟩) ((G.mem_neighborFinset _ _).mpr dx.symm)⟩
+    have yq : y ∈ Q := mem_sdiff.mpr ⟨(G.mem_neighborFinset _ _).mpr by',fun h =>
+      avoid y (mem_inter.mpr ⟨h,(G.mem_neighborFinset _ _).mpr by'⟩) ((G.mem_neighborFinset _ _).mpr dy.symm)⟩
+    have inc : S x ⊆ D := fun t tm => mem_sdiff.mpr ⟨(mem_inter.mp tm).2,fun ta =>
+      independent_neighbors G ht d x t ((G.mem_neighborFinset _ _).mpr dx) (mem_inter.mp (show t ∈ W from wa.symm ▸ ta)).1
+        ((G.mem_neighborFinset _ _).mp (mem_inter.mp tm).1)⟩
+    have lim := card_le_card inc
+    have hh := left x xp
+    exact independent_neighbors G ht d x y ((G.mem_neighborFinset _ _).mpr dx) ((G.mem_neighborFinset _ _).mpr dy)
+      (fullP x (by have := ru x; omega) y yq)
+  have noThree : k≠3 := by
+    intro three
+    have wt := small_fiber_block G Z W (show W.card≤3 from three.le) (fun x hx => fiber x (az (wA hx))) wclosed
+    have rt := small_fiber_block G Z R (by omega) (fun x hx => fiber x (rz hx)) rclosed
+    have block (T : Finset V) (tw : ∀ x ∈ T, ∀ y ∈ T, N x=N y) (v) :
+        N v ∩ T=∅ ∨ N v ∩ T=T := by
+      by_cases empty : N v ∩ T=∅
+      · exact Or.inl empty
+      obtain ⟨x,hx⟩ := nonempty_iff_ne_empty.mpr empty
+      exact Or.inr (inter_eq_right.mpr fun y hy =>
+        (relate (tw y hy x (mem_inter.mp hx).2) v).mpr (mem_inter.mp hx).1)
+    have splitW : R∪W=A := sdiff_union_of_subset wA
+    have sumrow (v) : (S v).card=(N v ∩ D).card+(N v ∩ R).card+(N v ∩ W).card := by
+      have add (L B : Finset V) (dis : Disjoint L B) : (N v ∩ (L∪B)).card =
+          (N v ∩ L).card+(N v ∩ B).card := by
+        rw [inter_union_distrib_left,card_union_of_disjoint (dis.mono inter_subset_right inter_subset_right)]
+      change (N v ∩ Z).card=_
+      rw [← decZ,add D A dj,← splitW,add R W sdiff_disjoint,Nat.add_assoc]
+    have shape (v) : ((S v).card ≠ 4) ∧ ((S v).card=2 → D ⊆ N v) := by
+      have u := sumrow v
+      have wsize : W.card=3 := three
+      rcases block D dt v with h|h <;> rcases block R rt v with j|j <;> rcases block W wt v with l|l <;>
+        rw [h,j,l] at u <;> try simp only [card_empty] at u <;> constructor
+      all_goals first | (exact inter_eq_right.mp h) | (intro hh; exact inter_eq_right.mp h) | omega
+    have smallP (x) (hx : x ∈ P) : r x=1 ∨ r x=2 ∨ r x=4 ∨ r x=5 := by
+      have l := left x hx; have v := (shape x).1; have := rp x hx; have := ru x; omega
+    have smallQ (y) (hy : y ∈ Q) : s y=1 ∨ s y=2 ∨ s y=4 ∨ s y=5 := by
+      have l := right y hy; have v := (shape y).1; have := sq y hy; have := su y; omega
+    have notBoth (x) (hx : x ∈ P) (y) (hy : y ∈ Q) (h : r x=5) (j : s y=5) : False := by
+      have u := left x hx
+      have v := right y hy
+      have xd := (shape x).2 (by omega) hd
+      have yd := (shape y).2 (by omega) hd
+      exact independent_neighbors G ht d x y (alt.mp xd) (alt.mp yd) (fullP x h y hy)
+    have rule7 (x) (hx : x ∈ P) (y) (hy : y ∈ Q) (xy : G.Adj x y) : r x+s y≠7 := by
+      have ne := (compat x hx y hy xy).2
+      change r x+s y+C.card≠9 at ne; omega
+    have eqP : (∑ x ∈ P,r x)=15 := show E=15 by omega
+    have eqQ : (∑ y ∈ Q,s y)=15 := by omega
+    have noP (x) (hx : x ∈ P) (f : r x=5) : False :=
+      no_one_four_total Q s qs eqQ (fun y hy => by
+        have n := rule7 x hx y hy (fullP x f y hy)
+        rcases smallQ y hy with h|h|h|h
+        · exact Or.inl h
+        · omega
+        · exact Or.inr h
+        · exact False.elim (notBoth x hx y hy f h))
+    have noQ (y) (hy : y ∈ Q) (f : s y=5) : False :=
+      no_one_four_total P r ps eqP (fun x hx => by
+        have n := rule7 x hx y hy (fullQ y f x hx)
+        rcases smallP x hx with h|h|h|h
+        · exact Or.inl h
+        · omega
+        · exact Or.inr h
+        · exact False.elim (notBoth x hx y hy h f))
+    obtain ⟨x,hx,h|h⟩ := odd_total_full P r eqP smallP
+    · obtain ⟨y,hy,e⟩ := lp x hx
+      have u := rule x hx y hy e
+      exact noQ y hy (by have := su y; omega)
+    · exact noP x hx h
+  have kinds : k=2 ∨ k=4 := by clear * - lim nz nw nr noThree noSix rs; omega
+  clear noThree noSix nz nw nr lim sumsP sumsQ all inner innerA innerD rowA rowD dis1 dis2 dis3 dis4 zeroK outside
+  have eKinds : E=13 ∨ E=17 := by omega
+  have evenBlock (T : Finset V) (tz : T ⊆ Z) (n : T.card=2 ∨ T.card=4)
+      (closed : ∀ x ∈ T, ∀ y ∈ Z, N y=N x → y ∈ T) (v) : 2 ∣ (N v ∩ T).card := by
+    have lo := noSingle (N v ∩ T) ((inter_subset_right).trans tz)
+      (fun x hx y hy eq => mem_inter.mpr ⟨(relate eq v).mpr (mem_inter.mp hx).1,closed x (mem_inter.mp hx).2 y hy eq⟩)
+    have hi := noSingle (T \ N v) (sdiff_subset.trans tz) (fun x hx y hy eq =>
+      mem_sdiff.mpr ⟨closed x (mem_sdiff.mp hx).1 y hy eq,fun m => (mem_sdiff.mp hx).2 ((relate eq v).mp m)⟩)
+    have t := card_sdiff_add_card_inter T (N v)
+    rw [inter_comm T (N v)] at t
+    omega
+  have rzsplit : R∪W=A := sdiff_union_of_subset wA
+  have ev (v) : 2 ∣ (S v).card := by
+    have add (L B : Finset V) (dis : Disjoint L B) : (N v ∩ (L∪B)).card =
+        (N v ∩ L).card+(N v ∩ B).card := by
+      rw [inter_union_distrib_left,card_union_of_disjoint (dis.mono inter_subset_right inter_subset_right)]
+    change 2 ∣ (N v ∩ Z).card
+    rw [← decZ,add D A dj,← rzsplit,add R W sdiff_disjoint]
+    exact dvd_add (evenBlock D daz (Or.inl ds) dclosed v)
+      (dvd_add (evenBlock R rz (by clear * - rs kinds; rcases kinds with h|h <;> rw [h] at rs <;> omega) rclosed v) (evenBlock W (wA.trans az) kinds wclosed v))
+  have rv (x) (hx : x ∈ P) : r x=1 ∨ r x=3 ∨ r x=5 := by have := ev x; have := left x hx; have := rp x hx; have := ru x; omega
+  have sv (y) (hy : y ∈ Q) : s y=1 ∨ s y=3 ∨ s y=5 := by have := ev y; have := right y hy; have := sq y hy; have := su y; omega
+  let np (n : ℕ) := (P.filter (fun x => r x=n)).card
+  let nq (n : ℕ) := (Q.filter (fun x => s x=n)).card
+  obtain ⟨pc,pt⟩ := degree_counts P r ps rv
+  obtain ⟨qc,qt⟩ := degree_counts Q s qs sv
+  change np 1+np 3+np 5=5 at pc
+  change np 1+3*np 3+5*np 5=E at pt
+  change nq 1+nq 3+nq 5=5 at qc
+  change nq 1+3*nq 3+5*nq 5=∑ y ∈ Q,s y at qt
+  rw [ec] at qt
+  have wp (n) (h : 0<np n) : ∃ x ∈ P, r x=n := by
+    obtain ⟨x,h⟩ := card_pos.mp h; exact ⟨x,mem_filter.mp h⟩
+  have wq (n) (h : 0<nq n) : ∃ x ∈ Q, s x=n := by
+    obtain ⟨x,h⟩ := card_pos.mp h; exact ⟨x,mem_filter.mp h⟩
+  have pp : 0<np 5 := by
+    by_cases large : E=17
+    · clear * - pc pt large; omega
+    obtain ⟨y,hy,h⟩ := wq 1 (by clear * - qc qt large eKinds; omega)
+    obtain ⟨x,hx,xy⟩ := rq y hy
+    have rr := rule x hx y hy xy
+    exact card_pos.mpr ⟨x,mem_filter.mpr ⟨hx,by have := ru x; omega⟩⟩
+  have qq : 0<nq 5 := by
+    by_cases large : E=17
+    · clear * - qc qt large; omega
+    obtain ⟨x,hx,h⟩ := wp 1 (by clear * - pc pt large eKinds; omega)
+    obtain ⟨y,hy,xy⟩ := lp x hx
+    have rr := rule x hx y hy xy
+    exact card_pos.mpr ⟨y,mem_filter.mpr ⟨hy,by have := su y; omega⟩⟩
+  obtain ⟨i,hi,ri⟩ := wp 5 pp
+  obtain ⟨j,hj,sj⟩ := wq 5 qq
+  have noMid (x) (hx : x ∈ P) (y) (hy : y ∈ Q) (mx : r x=3) (my' : s y=3) : ¬ G.Adj x y := by
+    intro xy
+    have ux := left x hx; have uy := right y hy
+    have ui := left i hi; have uj := right j hj
+    obtain ⟨f,v⟩ := middles_cut G ht a b ab others non count x hx y hy i hi j hj ps qs zs xy mx my'
+      (show (S x).card=4 by omega) (show (S y).card=4 by omega) (show (S i).card=2 by omega) (show (S j).card=2 by omega)
+      (fun v hv => fullQ j sj v hv) (fun v hv => fullP i ri v hv)
+    exact bad ⟨f,v.trans (by decide)⟩
+  have qpBound (x) (hx : x ∈ P) (low : r x=1) : nq 5≤1 := by
+    have inc : Q.filter (fun y => s y=5) ⊆ N x ∩ Q := fun y h => mem_inter.mpr
+      ⟨(G.mem_neighborFinset _ _).mpr (fullQ y (mem_filter.mp h).2 x hx),(mem_filter.mp h).1⟩
+    exact (card_le_card inc).trans low.le
+  have pqBound (y) (hy : y ∈ Q) (low : s y=1) : np 5≤1 := by
+    have inc : P.filter (fun x => r x=5) ⊆ N y ∩ P := fun x h => mem_inter.mpr
+      ⟨(G.mem_neighborFinset _ _).mpr (fullP x (mem_filter.mp h).2 y hy).symm,(mem_filter.mp h).1⟩
+    exact (card_le_card inc).trans low.le
+  have qCount (x) (hx : x ∈ P) (mid : r x=3) : nq 5=3 := by
+    have eq : N x ∩ Q=Q.filter (fun y => s y=5) := by
+      ext y; constructor
+      · intro m
+        obtain ⟨xy,hy⟩ := mem_inter.mp m
+        have adj := (G.mem_neighborFinset _ _).mp xy
+        have h := rule x hx y hy adj
+        have ne : s y≠3 := fun e => noMid x hx y hy mid e adj
+        exact mem_filter.mpr ⟨hy,by have := sv y hy; omega⟩
+      · exact fun h => mem_inter.mpr ⟨(G.mem_neighborFinset _ _).mpr (fullQ y (mem_filter.mp h).2 x hx),(mem_filter.mp h).1⟩
+    change (Q.filter _).card=3; rw [← eq]; exact mid
+  have pCount (y) (hy : y ∈ Q) (mid : s y=3) : np 5=3 := by
+    have eq : N y ∩ P=P.filter (fun x => r x=5) := by
+      ext x; constructor
+      · intro m
+        obtain ⟨yx,hx⟩ := mem_inter.mp m
+        have adj := ((G.mem_neighborFinset _ _).mp yx).symm
+        have h := rule x hx y hy adj
+        have ne : r x≠3 := fun e => noMid x hx y hy e mid adj
+        exact mem_filter.mpr ⟨hx,by have := rv x hx; omega⟩
+      · exact fun h => mem_inter.mpr ⟨(G.mem_neighborFinset _ _).mpr (fullP x (mem_filter.mp h).2 y hy).symm,(mem_filter.mp h).1⟩
+    change (P.filter _).card=3; rw [← eq]; exact mid
+  have shapes : (np 3=0 ∧ np 5=3 ∧ nq 1=0 ∧ nq 5=1) ∨ (nq 3=0 ∧ nq 5=3 ∧ np 1=0 ∧ np 5=1) := by
+    by_cases pm : 0<np 3
+    · obtain ⟨x,hx,h⟩ := wp 3 pm
+      have full := qCount x hx h
+      obtain ⟨y,hy,low⟩ := wq 1 (by clear * - qc qt full eKinds; omega)
+      have pb := pqBound y hy low
+      exact Or.inr (by clear * - pc pt qc qt full pb eKinds; omega)
+    · obtain ⟨x,hx,low⟩ := wp 1 (by clear * - pc pt pm eKinds; omega)
+      have qb := qpBound x hx low
+      obtain ⟨y,hy,qm⟩ := wq 3 (by clear * - qc qt qb eKinds; omega)
+      have pb := pCount y hy qm
+      exact Or.inl (by clear * - pc pt qc qt qb pb pm eKinds; omega)
+  have E17 : E=17 := by clear * - pc pt qc qt shapes; rcases shapes with h|h <;> omega
+  have k4 : k=4 := by omega
+  have typeFromRows (T U : Finset V) (v w : V) (sets : T=N v \ N w)
+      (op : U=N w \ N v) (zm' : ∀ x, x ∈ Z ↔ x≠v ∧ x≠w ∧ x ∉ N v ∧ x ∉ N w)
+      (spec : ∀ x ∈ T, ∀ y ∈ U, G.Adj x y ↔ Disjoint (S x) (S y)) : (T.image N).card≤(T.image S).card := by
+    let restore (t : Finset V) := insert v ((U.filter (fun y => Disjoint t (S y)))∪t)
+    have inc : T.image N ⊆ (T.image S).image restore := by
+      intro t m
+      obtain ⟨x,hx,rfl⟩ := mem_image.mp m
+      have out := exclusive_outside G ht Z v w x (sets ▸ hx) zm'
+      change N x \ Z=insert v (N x ∩ (N w \ N v)) at out
+      rw [← op] at out
+      have eq : N x ∩ U=U.filter (fun y => Disjoint (S x) (S y)) := by
+        ext y
+        simp only [mem_inter,mem_filter]
+        exact ⟨fun ⟨h,hy⟩ => ⟨hy,(spec x hx y hy).mp ((G.mem_neighborFinset _ _).mp h)⟩,
+          fun ⟨hy,h⟩ => ⟨(G.mem_neighborFinset _ _).mpr ((spec x hx y hy).mpr h),hy⟩⟩
+      have whole := sdiff_union_inter (N x) Z
+      rw [out,eq,insert_union] at whole
+      exact mem_image.mpr ⟨_,mem_image_of_mem S hx,whole⟩
+    exact (card_le_card inc).trans card_image_le
+  have ppRows := typeFromRows P Q a b rfl rfl zm partAdj
+  have qqRows := typeFromRows Q P b a rfl rfl (fun x => by rw [zm]; clear * -; tauto)
+    (fun y hy x hx => (G.adj_comm _ _).trans ((partAdj x hx y hy).trans disjoint_comm))
+  have pNot (n) (absent : np n=0) (x) (hx : x ∈ P) : r x≠n := fun h => by
+    have pos : 0<np n := card_pos.mpr ⟨x,mem_filter.mpr ⟨hx,h⟩⟩; omega
+  have qNot (n) (absent : nq n=0) (y) (hy : y ∈ Q) : s y≠n := fun h => by
+    have pos : 0<nq n := card_pos.mpr ⟨y,mem_filter.mpr ⟨hy,h⟩⟩; omega
+  have sameZ (x) (hx : x ∈ Z) (y) (hy : y ∈ Z) (eq : N x=N y) (v) : x ∈ S v ↔ y ∈ S v := by
+    simp only [S,mem_inter,hx,hy,and_true]; exact relate eq v
+  have avoidFull (x) (hx : x ∈ P) (y) (hy : y ∈ Q) (h : r x=5 ∨ s y=5) : Disjoint (S x) (S y) :=
+    (partAdj x hx y hy).mp (h.elim (fun e => fullP x e y hy) (fun e => fullQ y e x hx))
+  have rowTypes : (P.image S).card+(Q.image S).card≤6 := by
+    rcases shapes with ⟨pm,ph,ql,qh⟩|⟨qm,qh,pl,ph⟩
+    · exact no_middle_row_types G P Q Z r s S zs (fun _ => inter_subset_right) fiber sameZ left right
+        (fun x hx => by have := pNot 3 pm x hx; have := rv x hx; omega)
+        (fun y hy => (sv y hy).resolve_left (qNot 1 ql y hy)) ph qh avoidFull
+    · rw [Nat.add_comm]
+      exact no_middle_row_types G Q P Z s r S zs (fun _ => inter_subset_right) fiber sameZ right left
+        (fun x hx => by have := qNot 3 qm x hx; have := sv x hx; omega)
+        (fun y hy => (rv y hy).resolve_left (pNot 1 pl y hy)) qh ph
+        (fun y hy x hx h => (avoidFull x hx y hy h.symm).symm)
+  have avoidD (t) (tc : t ∈ C) : d ∉ N t := by
+    intro adj
+    have inc : W ⊆ Z \ S t := fun v hv => mem_sdiff.mpr ⟨(mem_inter.mp hv).2,fun m =>
+      independent_neighbors G ht d t v (alt.mp adj) (mem_inter.mp hv).1 ((G.mem_neighborFinset _ _).mp (mem_inter.mp m).1)⟩
+    have le := card_le_card inc
+    rw [card_sdiff_of_subset (show S t ⊆ Z from inter_subset_right),zs,c6 t tc] at le
+    change k≤8-6 at le; omega
+  have uniqueC (t) (ht' : t ∈ C) : S t=A := by
+    apply eq_of_subset_of_card_le _ (by rw [c6 t ht',asize])
+    intro z h
+    by_contra no
+    have dz := dt z (mem_sdiff.mpr ⟨(mem_inter.mp h).2,no⟩) d hd
+    exact avoidD t ht' ((relate dz t).mp (mem_inter.mp h).1)
+  have ctype : (C.image N).card ≤ 1 := Finset.card_le_one.mpr (by
+    intro v m w n
+    obtain ⟨v,hv,rfl⟩ := mem_image.mp m
+    obtain ⟨w,hw,rfl⟩ := mem_image.mp n
+    have l : N v=insert a (insert b (S v)) := (shared_row G ht a b ab others Z zm v hv).1
+    have r' : N w=insert a (insert b (S w)) := (shared_row G ht a b ab others Z zm w hw).1
+    rw [l,r',uniqueC v hv,uniqueC w hw])
+  let J := Z.image N
+  have grouped := sum_fiberwise_of_maps_to (s:=Z) (t:=J) (g:=N) (fun x h => mem_image_of_mem _ h) (fun _ => (1:ℕ))
+  simp only [sum_const,Nat.nsmul_eq_mul,mul_one,zs] at grouped
+  have min (t) (tm : t ∈ J) : 2 ≤ (Z.filter (fun x => N x=t)).card := by
+    obtain ⟨x,hx,rfl⟩ := mem_image.mp tm; exact fiber x hx
+  have small := sum_le_sum min
+  rw [sum_const,Nat.nsmul_eq_mul,grouped] at small
+  have kn : (K.image N).card ≤ 2 := card_image_le.trans (by simp [K,ab])
+  have t : (univ.image N).card ≤ (K.image N).card+(P.image N).card+(Q.image N).card+(C.image N).card+J.card := by
+    rw [← part]; simp only [image_union]
+    exact (card_union_le _ _).trans (Nat.add_le_add_right ((card_union_le _ _).trans
+      (Nat.add_le_add_right ((card_union_le _ _).trans (Nat.add_le_add_right (card_union_le _ _) _)) _)) _)
+  exact ⟨k4,E17,by omega⟩
+
+#print axioms two_common_obstruction
+
+/-- With two common neighbors of the degree-seven pair, fourteen distinct
+open neighborhoods force a cut losing at most seventeen edges. -/
+theorem two_common_cut (sat : Maximal (fun H : SimpleGraph V => H.CliqueFree 3) G)
+    (order : Fintype.card V=22) (mass : G.edgeFinset.card=87) (a b : V) (ab : a≠b)
+    (da : G.degree a=7) (db : G.degree b=7) (others : ∀ x, x≠a → x≠b → G.degree x=8)
+    (count : (G.neighborFinset a ∩ G.neighborFinset b).card=2)
+    (types : 14 ≤ (univ.image (fun x => G.neighborFinset x)).card) :
+    ∃ f : V → Bool, lossOn G univ f ≤ 34 := by
+  classical
+  obtain ok|h := two_common_obstruction G sat order mass a b ab da db others count
+  · exact ok
+  let N (x : V) := G.neighborFinset x
+  let Z := (insert a (insert b (N a ∪ N b)))ᶜ
+  have zs : Z.card=8 := (sparse_geometry G sat.prop order a b ab da db others (by decide : 0<2) count).2.1
+  obtain ⟨c,hc⟩ := card_pos.mp (show 0<(N a ∩ N b).card from count ▸ (by decide : 0<2))
+  have ziff (z) : z ∈ Z ↔ z≠a ∧ z≠b ∧ z ∉ N a ∧ z ∉ N b := by simp [Z]
+  have six : (N c ∩ Z).card=6 := (shared_row G sat.prop a b ab others Z ziff c hc).2
+  obtain ⟨d,hd⟩ := card_pos.mp (show 0<(Z \ (N c ∩ Z)).card by rw [card_sdiff_of_subset inter_subset_right,zs,six]; decide)
+  have low := (h c hc d hd).2.2
+  omega
+
+theorem cap_eight_one_common (sat : Maximal (fun H : SimpleGraph V => H.CliqueFree 3) G)
+    (order : Fintype.card V=22) (mass : G.edgeFinset.card=87) (cap : ∀ x, G.degree x ≤ 8)
+    (types : 14 ≤ (univ.image (fun x => G.neighborFinset x)).card) :
+    (∃ f : V → Bool, lossOn G univ f ≤ 34) ∨
+      ∃ a b : V, a≠b ∧ G.degree a=7 ∧ G.degree b=7 ∧
+        (G.neighborFinset a ∩ G.neighborFinset b).card ≤ 1 ∧
+        ∀ x, x≠a → x≠b → G.degree x=8 := by
+  obtain ok|⟨a,b,ab,da,db,le,others⟩ := cap_eight_two_common G sat order mass cap types
+  · exact Or.inl ok
+  by_cases eq : (G.neighborFinset a ∩ G.neighborFinset b).card=2
+  · exact Or.inl (two_common_cut G sat order mass a b ab da db others eq types)
+  · exact Or.inr ⟨a,b,ab,da,db,by omega,others⟩
+
+#print axioms two_common_cut
+#print axioms cap_eight_one_common
+
+/-- With exactly one common neighbor, that vertex misses a singleton in
+the clean seven-set. A cut obstruction would put a second twin in it. -/
+theorem one_common_cut (ht : G.CliqueFree 3)
+    (order : Fintype.card V=22) (mass : G.edgeFinset.card=87) (a b : V) (ab : a≠b)
+    (da : G.degree a=7) (db : G.degree b=7) (others : ∀ x, x≠a → x≠b → G.degree x=8)
+    (count : (G.neighborFinset a ∩ G.neighborFinset b).card=1) :
+    ∃ f : V → Bool, lossOn G univ f ≤ 34 := by
+  classical
+  by_contra bad
+  let N (x : V) := G.neighborFinset x
+  let Z := (insert a (insert b (N a ∪ N b)))ᶜ
+  have ziff (z) : z ∈ Z ↔ z≠a ∧ z≠b ∧ z ∉ N a ∧ z ∉ N b := by simp [Z]
+  have zs : Z.card=7 := (sparse_geometry G ht order a b ab da db others (by decide : 0<1) count).2.1
+  obtain ⟨c,hc⟩ := card_pos.mp (show 0<(N a ∩ N b).card from count ▸ (by decide : 0<1))
+  have six : (N c ∩ Z).card=6 := (shared_row G ht a b ab others Z ziff c hc).2
+  have one : (Z \ (N c ∩ Z)).card=1 := by rw [card_sdiff_of_subset inter_subset_right,zs,six]
+  obtain ⟨z,hz⟩ := card_pos.mp (show 0<(Z \ (N c ∩ Z)).card by omega)
+  have zz := (mem_sdiff.mp hz).1
+  have cap (x) : G.degree x≤8 := by
+    by_cases e : x=a
+    · rw [e,da]; decide
+    by_cases f : x=b
+    · rw [f,db]; decide
+    exact (others x e f).le
+  have twins := clean_fiber G ht order a b da db others cap (obstruction_independent_bound G order mass cap bad) Z ziff z zz
+  have alt {x y : V} : x ∈ N y ↔ y ∈ N x := by simp [N,G.adj_comm]
+  have sub : Z.filter (fun x => N x=N z) ⊆ Z \ (N c ∩ Z) := by
+    intro x h
+    obtain ⟨xz,eq⟩ := mem_filter.mp h
+    refine mem_sdiff.mpr ⟨xz,fun m => (mem_sdiff.mp hz).2 (mem_inter.mpr ⟨?_,zz⟩)⟩
+    exact alt.mpr (eq ▸ alt.mp (mem_inter.mp m).1)
+  change 2≤(Z.filter (fun x => N x=N z)).card at twins
+  have ub := card_le_card sub
+  omega
+
+/-- The remaining 87-edge obstruction with maximum degree eight must
+have adjacent degree-seven vertices. -/
+theorem cap_eight_adjacent_sevens (sat : Maximal (fun H : SimpleGraph V => H.CliqueFree 3) G)
+    (order : Fintype.card V=22) (mass : G.edgeFinset.card=87) (cap : ∀ x, G.degree x ≤ 8)
+    (types : 14 ≤ (univ.image (fun x => G.neighborFinset x)).card) :
+    (∃ f : V → Bool, lossOn G univ f ≤ 34) ∨
+      ∃ a b : V, G.Adj a b ∧ G.degree a=7 ∧ G.degree b=7 ∧
+        ∀ x, x≠a → x≠b → G.degree x=8 := by
+  obtain ok|⟨a,b,ab,da,db,le,others⟩ := cap_eight_one_common G sat order mass cap types
+  · exact Or.inl ok
+  by_cases edge : G.Adj a b
+  · exact Or.inr ⟨a,b,edge,da,db,others⟩
+  obtain ⟨c,ac,bc⟩ := witness_of_nonedge G sat ab edge
+  have pos : 0<(G.neighborFinset a ∩ G.neighborFinset b).card := card_pos.mpr
+    ⟨c,mem_inter.mpr ⟨(G.mem_neighborFinset _ _).mpr ac,(G.mem_neighborFinset _ _).mpr bc⟩⟩
+  exact Or.inl (one_common_cut G sat.prop order mass a b ab da db others (by omega))
+
+#print axioms one_common_cut
+#print axioms cap_eight_adjacent_sevens
 
 #print axioms exclusive_profile
 #print axioms five_common_cut
