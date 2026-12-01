@@ -15031,6 +15031,556 @@ theorem seven_nines_cut_87 (ht : G.CliqueFree 3) (order : Fintype.card V=22)
 
 #print axioms seven_nines_cut_87
 
+private theorem cover_requires_five (T H : Finset V) (hT : H⊆T)
+    (vol : (∑ x∈T,(mask G T x).card)=36) (cap : ∀ x∈T,(mask G T x).card≤4)
+    (ind : Independent G (T\H)) : 5≤H.card := by
+  classical
+  have dis : Disjoint (T\H) H := disjoint_left.mpr fun _ hx => (mem_sdiff.mp hx).2
+  have p := volume_peel G (T\H) H dis
+  rw [show T\H∪H=T by rw [union_comm,union_sdiff_of_subset hT],vol,independent_zero G _ ind] at p
+  have b := sum_le_sum (s:=H) (fun x hx => cap x (hT hx))
+  rw [sum_const,Nat.nsmul_eq_mul] at b; omega
+
+/-- Distinct independent eight-sets in a subquartic thirteen-vertex graph
+with eighteen edges miss at most one vertex in common. -/
+private theorem eight_set_complements (T P R : Finset V) (thirteen : T.card=13)
+    (vol : (∑ x∈T,(mask G T x).card)=36) (cap : ∀ x∈T,(mask G T x).card≤4)
+    (pt : P⊆T) (rt : R⊆T) (p8 : P.card=8) (r8 : R.card=8)
+    (ip : Independent G P) (ir : Independent G R) (ne : P≠R) :
+    ((T\P)∩(T\R)).card≤1 := by
+  classical
+  let U := P∪R
+  let O := T\U
+  let D := R\P
+  let j := D.card
+  have ut : U⊆T := union_subset pt rt
+  have di : Disjoint P D := disjoint_left.mpr fun _ hp hd => (mem_sdiff.mp hd).2 hp
+  have pd : P∪D=U := by ext x; simp [D,U]
+  have id' : Independent G D := fun x hx y hy => ir x (mem_sdiff.mp hx).1 y (mem_sdiff.mp hy).1
+  have den := volume_union G P D di
+  rw [pd,independent_zero G P ip,independent_zero G D id'] at den
+  have diff := card_sdiff_add_card_inter P R
+  have other := card_sdiff_add_card_inter R P; rw [inter_comm R P] at other
+  have equal : (P\R).card=j := by change (P\R).card=(R\P).card; omega
+  have rows := sum_le_sum (s:=D) (fun x hx => (card_le_card (show mask G P x⊆P\R from fun y hy =>
+    mem_sdiff.mpr ⟨(mem_inter.mp hy).2,fun yr => ir x (mem_sdiff.mp hx).1 y yr ((G.mem_neighborFinset _ _).mp (mem_inter.mp hy).1)⟩)).trans_eq equal)
+  rw [sum_const,Nat.nsmul_eq_mul] at rows
+  have peel := volume_peel G U O (disjoint_left.mpr fun _ hu ho => (mem_sdiff.mp ho).2 hu)
+  rw [show U∪O=T from union_sdiff_of_subset ut,vol] at peel
+  have capO := sum_le_sum (s:=O) (fun x hx => cap x (mem_sdiff.mp hx).1)
+  rw [sum_const,Nat.nsmul_eq_mul] at capO
+  have count : U.card=P.card+j := pd ▸ card_union_of_disjoint di
+  have size : O.card+U.card=T.card := card_sdiff_add_card_eq_card ut
+  have cross : (∑ x∈D,(mask G P x).card)≤j*j := rows
+  have pos : j≠0 := by
+    intro zero
+    have sub : R⊆P := sdiff_eq_empty_iff_subset.mp (card_eq_zero.mp zero)
+    exact ne (eq_of_subset_of_card_le sub (by omega)).symm
+  have sets : (T\P)∩(T\R)=O := by ext x; simp [O,U]; tauto
+  rw [sets]
+  by_contra! large
+  have budget : 36≤2*(j*j)+2*(O.card*4) := by omega
+  rcases (show j=1 ∨ j=2 ∨ j=3 by omega) with h|h|h <;> rw [h] at budget <;> omega
+
+private theorem at_most_two_eight_sets (T : Finset V) (thirteen : T.card=13)
+    (vol : (∑ x∈T,(mask G T x).card)=36) (cap : ∀ x∈T,(mask G T x).card≤4)
+    (P R S : Finset V) (pt : P⊆T) (rt : R⊆T) (st : S⊆T)
+    (p8 : P.card=8) (r8 : R.card=8) (s8 : S.card=8)
+    (ip : Independent G P) (ir : Independent G R) (is' : Independent G S) :
+    P=R ∨ P=S ∨ R=S := by
+  classical
+  by_contra! ne
+  let X := T\P
+  let Y := T\R
+  let Z := T\S
+  let H := (X∩Y)∪(X∩Z)∪(Y∩Z)
+  have xy := eight_set_complements G T P R thirteen vol cap pt rt p8 r8 ip ir ne.1
+  have xz := eight_set_complements G T P S thirteen vol cap pt st p8 s8 ip is' ne.2.1
+  have yz := eight_set_complements G T R S thirteen vol cap rt st r8 s8 ir is' ne.2.2
+  change (X∩Y).card≤1 at xy; change (X∩Z).card≤1 at xz; change (Y∩Z).card≤1 at yz
+  have h1 := card_union_le (X∩Y) (X∩Z)
+  have h2 := card_union_le ((X∩Y)∪(X∩Z)) (Y∩Z)
+  have small : H.card≤3 := by dsimp [H]; omega
+  have sub : H⊆T := union_subset (union_subset (inter_subset_left.trans sdiff_subset)
+    (inter_subset_left.trans sdiff_subset)) (inter_subset_left.trans sdiff_subset)
+  have ind : Independent G (T\H) := by
+    intro x hx y hy edge
+    have xt := (mem_sdiff.mp hx).1; have yt := (mem_sdiff.mp hy).1
+    have outside (A : Finset V) (ia : Independent G A) : x∈T\A ∨ y∈T\A := by
+      by_cases xa : x∈A
+      · exact Or.inr (mem_sdiff.mpr ⟨yt,fun ya => ia x xa y ya edge⟩)
+      · exact Or.inl (mem_sdiff.mpr ⟨xt,xa⟩)
+    have p : x∈X ∨ y∈X := outside P ip
+    have r : x∈Y ∨ y∈Y := outside R ir
+    have s : x∈Z ∨ y∈Z := outside S is'
+    have nx := (mem_sdiff.mp hx).2; have ny := (mem_sdiff.mp hy).2
+    simp only [H,mem_union,mem_inter] at nx ny
+    clear * - p r s nx ny; tauto
+  have n := cover_requires_five G T H sub vol cap ind; omega
+
+private theorem independent_nine_budget_86 (order : Fintype.card V=22)
+    (mass : G.edgeFinset.card=86) (cap : ∀ x,G.degree x≤8)
+    (bad : ¬∃ c : V → Bool, lossOn G univ c≤34) (I : Finset V) (nine : I.card=9)
+    (ind : Independent G I) :
+    let T := Iᶜ
+    let J := I.filter (fun x => G.degree x=8)
+    T.card=13 ∧ 5≤J.card ∧ (∑ x∈T,(mask G T x).card)=36 ∧
+      ∀ x∈T, G.degree x=8 ∧ 4≤(mask G I x).card ∧ (mask G T x).card≤4 := by
+  classical
+  intro T J
+  let δ (x : V) := 8-G.degree x
+  have bal (U : Finset V) : (∑ x∈U,δ x)+(∑ x∈U,G.degree x)=U.card*8 := by
+    have h := sum_congr (s₁:=U) rfl (fun x _ => show δ x+G.degree x=8 from Nat.sub_add_cancel (cap x))
+    simpa only [sum_add_distrib,sum_const,Nat.nsmul_eq_mul] using h
+  have total := bal univ
+  rw [G.sum_degrees_eq_twice_card_edges,mass,card_univ,order] at total
+  have loss := independent_identity G I ind
+  have fail : 34<lossOn G univ (fun x => decide (x∈I)) := by by_contra! h; exact bad ⟨_,h⟩
+  have split := sum_add_sum_compl I δ
+  have local' := bal I
+  rw [nine] at local'
+  have tight : lossOn G univ (fun x => decide (x∈I))=36 := by omega
+  have zeros : (∑ x∈T,δ x)=0 := by change (∑ x∈Iᶜ,δ x)=0; omega
+  have off (x) (hx : x∈T) : G.degree x=8 := by
+    have a := single_le_sum (f:=δ) (fun _ _ => Nat.zero_le _) hx
+    have b := cap x; change 8-G.degree x≤_ at a; omega
+  have weak := sum_le_sum (s:=I\J) (fun x hx => show 1≤δ x by
+    have ix := (mem_sdiff.mp hx).1
+    have d : G.degree x≠8 := fun e => (mem_sdiff.mp hx).2 (mem_filter.mpr ⟨ix,e⟩)
+    dsimp [δ]; have := cap x; omega)
+  rw [sum_const,Nat.nsmul_eq_mul,Nat.mul_one,card_sdiff_of_subset (show J⊆I from filter_subset _ _),nine] at weak
+  have lower := sum_le_sum_of_subset (f:=δ) (show I\J⊆I from sdiff_subset)
+  have nJ : 5≤J.card := by omega
+  have v := loss_by_sides G I; rw [independent_zero G I ind,tight,zero_add] at v
+  refine ⟨by rw [show T=Iᶜ from rfl,card_compl,order,nine],nJ,v.symm,?_⟩
+  intro x hx
+  have d := off x hx
+  have lo := tight_single G bad tight.le (mem_compl.mp hx)
+  have e := mask_add G x I Iᶜ disjoint_compl_right
+  rw [union_compl,show (mask G univ x).card=G.degree x by simp [mask],d] at e
+  change G.degree x≤2*(mask G I x).card at lo
+  change G.degree x=8 ∧ 4≤(mask G I x).card ∧ (mask G Iᶜ x).card≤4; omega
+
+private theorem two_full_rows_cut (ht : G.CliqueFree 3) (mass : G.edgeFinset.card=86)
+    (bad : ¬∃ c : V → Bool, lossOn G univ c≤34) (I J A B T P R : Finset V)
+    (nine : I.card=9) (ind : Independent G I) (tc : T=Iᶜ) (jI : J⊆I)
+    (j5 : 5≤J.card) (split : A∪B=J) (dis : Disjoint A B) (larger : B.card≤A.card)
+    (rowA : ∀ i∈A,G.neighborFinset i=P) (rowB : ∀ i∈B,G.neighborFinset i=R)
+    (pt : P⊆T) (rt : R⊆T) (p8 : P.card=8) (r8 : R.card=8)
+    (ip : Independent G P) (ir : Independent G R) (thirteen : T.card=13)
+    (vol : (∑ x∈T,(mask G T x).card)=36)
+    (rows : ∀ x∈T,G.degree x=8 ∧ 4≤(mask G I x).card ∧ (mask G T x).card≤4) : False := by
+  classical
+  let K := T\(P∪R)
+  let L := I\J
+  have counts : A.card+B.card=J.card := (card_union_of_disjoint dis).symm.trans (congrArg card split)
+  have aI : A⊆I := (show A⊆J from split ▸ subset_union_left).trans jI
+  have bI : B⊆I := (show B⊆J from split ▸ subset_union_right).trans jI
+  have ll : L.card+J.card=9 := (card_sdiff_add_card_eq_card jI).trans nine
+  have ut : P∪R⊆T := union_subset pt rt
+  have complement : K.card+(P∪R).card=13 := (card_sdiff_add_card_eq_card ut).trans thirteen
+  have symm {x y : V} (m : y∈G.neighborFinset x) : x∈G.neighborFinset y :=
+    (G.mem_neighborFinset _ _).mpr ((G.mem_neighborFinset _ _).mp m).symm
+  have d8A (i) (hi : i∈A) : G.degree i=8 := by rw [← G.card_neighborFinset_eq_degree,rowA i hi,p8]
+  have uncovered (w) (hw : w∈K) : J.card=5 ∧ (mask G I w)=L ∧ L.card=4 := by
+    obtain ⟨wt,off⟩ := mem_sdiff.mp hw
+    have incl : mask G I w⊆L := by
+      intro i h
+      refine mem_sdiff.mpr ⟨(mem_inter.mp h).2,fun ji => ?_⟩
+      have wi := symm (mem_inter.mp h).1
+      rcases mem_union.mp (split.ge ji) with ai|bi
+      · exact off (mem_union_left _ (rowA i ai ▸ wi))
+      · exact off (mem_union_right _ (rowB i bi ▸ wi))
+    have n := card_le_card incl; have m := (rows w wt).2.1
+    exact ⟨by omega,eq_of_subset_of_card_le incl (by omega),by omega⟩
+  by_cases empty : K=∅
+  · have zero : K.card=0 := card_eq_zero.mpr empty
+    have h := card_union_add_card_inter P R
+    have cross : (P∩R).card=3 := by omega
+    have sep : Disjoint R A := disjoint_left.mpr fun _ hx ha => mem_compl.mp (tc ▸ rt hx) (aI ha)
+    have e := transfer G R A sep ir (fun x hx y hy => ind x (aI hx) y (aI hy))
+    have m (i) (hi : i∈A) : (mask G R i).card=3 := by change (G.neighborFinset i∩R).card=3; rw [rowA i hi,cross]
+    rw [sum_congr rfl (fun x hx => (rows x (rt hx)).1),sum_congr rfl d8A,sum_congr rfl m,
+      sum_const,sum_const,sum_const,Nat.nsmul_eq_mul,Nat.nsmul_eq_mul,Nat.nsmul_eq_mul,r8,mass] at e
+    exact bad ⟨fun x => decide (x∈R∪A),by omega⟩
+  obtain ⟨w,hw⟩ := nonempty_iff_ne_empty.mpr empty
+  obtain ⟨jcard,wrow,l4⟩ := uncovered w hw
+  have wt := (mem_sdiff.mp hw).1
+  have disL {y} (wy : G.Adj w y) : Disjoint (G.neighborFinset y) L := by
+    apply Finset.disjoint_left.mpr
+    intro z yz zl
+    have zw := (mem_inter.mp (wrow.ge zl)).1
+    exact neighbor_independent G ht z w y (symm zw) (symm yz) wy
+  by_cases same : P=R
+  · have ki : Independent G K := by
+      obtain ⟨l,hl⟩ := card_pos.mp (show 0<L.card by omega)
+      intro x hx y hy adj
+      have nx := (mem_inter.mp ((uncovered x hx).2.1.ge hl)).1
+      have ny := (mem_inter.mp ((uncovered y hy).2.1.ge hl)).1
+      exact neighbor_independent G ht l x y (symm nx) (symm ny) adj
+    have no (i) (hi : i∈J) (x) (hx : x∈K) : ¬G.Adj i x := by
+      intro edge
+      have m := (G.mem_neighborFinset _ _).mpr edge
+      rcases mem_union.mp (split.ge hi) with ai|bi
+      · exact (mem_sdiff.mp hx).2 (mem_union_left _ (rowA i ai ▸ m))
+      · exact (mem_sdiff.mp hx).2 (mem_union_right _ (rowB i bi ▸ m))
+    have good : Independent G (J∪K) := by
+      intro x hx y hy
+      rcases mem_union.mp hx with jx|kx <;> rcases mem_union.mp hy with jy|ky
+      · exact ind x (jI jx) y (jI jy)
+      · exact no x jx y ky
+      · exact fun h => no y jy x kx h.symm
+      · exact ki x kx y ky
+    have jk : Disjoint J K := disjoint_left.mpr fun _ jx kx => mem_compl.mp (tc ▸ (mem_sdiff.mp kx).1) (jI jx)
+    have deg8 (x) (hx : x∈J∪K) : G.degree x=8 := by
+      rcases mem_union.mp hx with jx|kx
+      · rcases mem_union.mp (split.ge jx) with ax|bx
+        · exact d8A x ax
+        · rw [← G.card_neighborFinset_eq_degree,rowB x bx,r8]
+      · exact (rows x (mem_sdiff.mp kx).1).1
+    have e := independent_identity G (J∪K) good
+    rw [same,union_self,r8] at complement
+    rw [sum_congr rfl deg8,sum_const,Nat.nsmul_eq_mul,card_union_of_disjoint jk,jcard,mass] at e
+    exact bad ⟨fun x => decide (x∈J∪K),by omega⟩
+  have k1 : K.card=1 := by
+    have e := eight_set_complements G T P R thirteen vol (fun x hx => (rows x hx).2.2) pt rt p8 r8 ip ir same
+    have eq : (T\P)∩(T\R)=K := by ext x; simp [K]; tauto
+    rw [eq] at e; have pos := card_pos.mpr ⟨w,hw⟩; omega
+  have singleton : K={w} := (eq_of_subset_of_card_le (singleton_subset_iff.mpr hw) (by simp [k1])).symm
+  have hits (y) (yt : y∈T) (wy : G.Adj w y) : y∈P\R := by
+    have all : mask G I y⊆J := by
+      intro i ih
+      by_contra out
+      exact disjoint_left.mp (disL wy) (mem_inter.mp ih).1 (mem_sdiff.mpr ⟨(mem_inter.mp ih).2,out⟩)
+    have yp : y∈P := by
+      by_contra off
+      have sub : mask G I y⊆B := by
+        intro i ih
+        rcases mem_union.mp (split.ge (all ih)) with ai|bi
+        · exact False.elim (off (rowA i ai ▸ symm (mem_inter.mp ih).1))
+        · exact bi
+      have n := card_le_card sub; have lo := (rows y yt).2.1; omega
+    refine mem_sdiff.mpr ⟨yp,?_⟩
+    intro yr
+    have shy : mask G T y⊆K := by
+      intro z hz
+      have adj := (G.mem_neighborFinset _ _).mp (mem_inter.mp hz).1
+      exact mem_sdiff.mpr ⟨(mem_inter.mp hz).2,fun h => (mem_union.mp h).elim (fun zp => ip y yp z zp adj) (fun zr => ir y yr z zr adj)⟩
+    have high := card_le_card all; have low := card_le_card shy
+    have e := mask_add G y I Iᶜ disjoint_compl_right
+    rw [union_compl,show (mask G univ y).card=G.degree y by simp [mask],(rows y yt).1,← tc] at e
+    omega
+  have cover : Independent G (T\(P\R)) := by
+    intro x hx y hy xy
+    have which (z) (hz : z∈T\(P\R)) : z∈R ∨ z=w := by
+      by_cases zr : z∈R
+      · exact Or.inl zr
+      right
+      have zk : z∈K := mem_sdiff.mpr ⟨(mem_sdiff.mp hz).1,fun h => (mem_union.mp h).elim
+        (fun zp => (mem_sdiff.mp hz).2 (mem_sdiff.mpr ⟨zp,zr⟩)) zr⟩
+      exact mem_singleton.mp (singleton ▸ zk)
+    rcases which x hx with xr|rfl
+    · rcases which y hy with yr|rfl
+      · exact ir x xr y yr xy
+      · exact (mem_sdiff.mp hx).2 (hits x (mem_sdiff.mp hx).1 xy.symm)
+    · exact (mem_sdiff.mp hy).2 (hits y (mem_sdiff.mp hy).1 xy)
+  have n := cover_requires_five G T (P\R) (sdiff_subset.trans pt) vol (fun x hx => (rows x hx).2.2) cover
+  have un := card_union_add_card_inter P R
+  have df := card_sdiff_add_card_inter P R
+  omega
+
+/-- For a triangle-free graph on 22 vertices with 86 edges and maximum
+degree at most eight, any independent nine-set yields a cut losing at most
+seventeen edges. No maximality or neighborhood-type hypothesis is needed. -/
+theorem independent_nine_cut_86 (ht : G.CliqueFree 3) (order : Fintype.card V=22)
+    (mass : G.edgeFinset.card=86) (cap : ∀ x,G.degree x≤8)
+    (I : Finset V) (nine : I.card=9) (ind : ∀ x∈I,∀ y∈I,¬G.Adj x y) :
+    ∃ c : V → Bool,lossOn G univ c≤34 := by
+  classical
+  by_contra bad
+  let T := Iᶜ
+  let J := I.filter fun x => G.degree x=8
+  let N (i : V) := G.neighborFinset i
+  obtain ⟨thirteen,j5,vol,rows⟩ := independent_nine_budget_86 G order mass cap bad I nine ind
+  change T.card=13 at thirteen; change 5≤J.card at j5
+  have sub (i) (hi : i∈J) : N i⊆T := fun x hx => mem_compl.mpr fun m =>
+    ind i (mem_filter.mp hi).1 x m ((G.mem_neighborFinset _ _).mp hx)
+  have size (i) (hi : i∈J) : (N i).card=8 := (G.card_neighborFinset_eq_degree _).trans (mem_filter.mp hi).2
+  have indep (i) : Independent G (N i) := fun x hx y hy => neighbor_independent G ht i x y hx hy
+  obtain ⟨a,ha⟩ := card_pos.mp (show 0<J.card by omega)
+  have two : ∃ b∈J, ∀ i∈J,N i=N a ∨ N i=N b := by
+    by_cases diff : ∃ b∈J,N b≠N a
+    · obtain ⟨b,hb,ba⟩ := diff
+      refine ⟨b,hb,?_⟩
+      intro i hi
+      have h := at_most_two_eight_sets G T thirteen vol (fun x hx => (rows x hx).2.2) (N i) (N a) (N b)
+        (sub i hi) (sub a ha) (sub b hb) (size i hi) (size a ha) (size b hb)
+        (indep i) (indep a) (indep b)
+      exact h.elim Or.inl (fun p => Or.inr (p.resolve_right ba.symm))
+    · push Not at diff
+      exact ⟨a,ha,fun i hi => Or.inl (diff i hi)⟩
+  obtain ⟨b,hb,hbAll⟩ := two
+  let A := J.filter fun i => N i=N a
+  let B := J\A
+  have split : A∪B=J := union_sdiff_of_subset (filter_subset _ _)
+  have di : Disjoint A B := disjoint_left.mpr fun _ am bm => (mem_sdiff.mp bm).2 am
+  have ra (i) (hi : i∈A) : N i=N a := (mem_filter.mp hi).2
+  have rb (i) (hi : i∈B) : N i=N b := (hbAll i (mem_sdiff.mp hi).1).resolve_left (fun e =>
+    (mem_sdiff.mp hi).2 (mem_filter.mpr ⟨(mem_sdiff.mp hi).1,e⟩))
+  by_cases le : B.card≤A.card
+  · exact two_full_rows_cut G ht mass bad I J A B T (N a) (N b) nine ind rfl (filter_subset _ _) j5 split di le ra rb
+      (sub a ha) (sub b hb) (size a ha) (size b hb) (indep a) (indep b) thirteen vol rows
+  · exact two_full_rows_cut G ht mass bad I J B A T (N b) (N a) nine ind rfl (filter_subset _ _) j5
+      (by rwa [union_comm]) di.symm (by omega) rb ra (sub b hb) (sub a ha) (size b hb) (size a ha) (indep b) (indep a) thirteen vol rows
+
+#print axioms independent_nine_cut_86
+
+/-- Each quotient edge between twin pairs contributes four undirected edges. -/
+private theorem paired_rectangle (X : Finset V)
+    (pairs : ∀ S∈X.image (fun x => G.neighborFinset x),
+      (X.filter (fun x => G.neighborFinset x=S)).card=2) : 8 ∣ rectangle G X X := by
+  classical
+  let N (x : V) := G.neighborFinset x
+  let J := X.image N
+  let F (S : Finset V) := X.filter fun x => N x=S
+  let U (K : Finset (Finset V)) := K.biUnion F
+  have each (s) (hs : s∈J) : (F s).card=2 := pairs s hs
+  have joined (K : Finset (Finset V)) (sub : K⊆J) :
+      (8 ∣ rectangle G (U K) (U K)) ∧ ∀ r, 2 ∣ (∑ y∈U K, arc G r y) := by
+    induction K using Finset.induction_on with
+    | empty => simp [U,rectangle]
+    | @insert s K fresh ih =>
+      have hs := sub (mem_insert_self _ _)
+      obtain ⟨prev,even⟩ := ih (fun x hx => sub (mem_insert_of_mem hx))
+      have split : U (insert s K)=F s∪U K := by simp [U]
+      have sep : Disjoint (F s) (U K) := by
+        apply Finset.disjoint_left.mpr
+        intro x hx hu
+        obtain ⟨t,ht,xt⟩ := mem_biUnion.mp hu
+        exact fresh (((mem_filter.mp xt).2.symm.trans (mem_filter.mp hx).2) ▸ ht)
+      obtain ⟨r,hr⟩ := card_pos.mp (show 0<(F s).card by rw [each s hs]; decide)
+      have same (x) (hx : x∈F s) (y) : arc G x y=arc G r y := by
+        have eq : G.neighborFinset x=G.neighborFinset r := (mem_filter.mp hx).2.trans (mem_filter.mp hr).2.symm
+        have iff : G.Adj x y ↔ G.Adj r y := by rw [← G.mem_neighborFinset,← G.mem_neighborFinset,eq]
+        simp only [arc,if_congr iff rfl rfl]
+      have no (x) (hx : x∈F s) (y) (hy : y∈F s) : arc G x y=0 := by
+        have h := (same x hx y).trans (show arc G r y=arc G y y from by
+          rw [show arc G r y=arc G y r by simp [arc,G.adj_comm r y],same y hy r]
+          simp [arc])
+        simpa [arc] using h
+      have zero : rectangle G (F s) (F s)=0 := sum_eq_zero (fun x hx => sum_eq_zero (fun y hy => no x hx y hy))
+      have cross : rectangle G (F s) (U K)=2*(∑ y∈U K,arc G r y) := by
+        unfold rectangle
+        rw [sum_congr rfl (fun x hx => sum_congr rfl (fun y _ => same x hx y)),sum_const,each s hs,Nat.nsmul_eq_mul]
+      rw [split]
+      constructor
+      · rw [rectangle_union G _ _ _ sep,rectangle_symm G (F s) (F s ∪ U K),rectangle_union G _ _ _ sep,
+          rectangle_symm G (U K) (F s ∪ U K),rectangle_union G _ _ _ sep,rectangle_symm G (U K) (F s),zero,cross]
+        obtain ⟨m,hm⟩ := prev; obtain ⟨n,hn⟩ := even r; exact ⟨m+n,by omega⟩
+      · intro w
+        have incoming (y) (hy : y∈F s) : arc G w y=arc G r w := by
+          rw [show arc G w y=arc G y w by simp [arc,G.adj_comm w y]]; exact same y hy w
+        rw [sum_union sep,sum_congr rfl incoming,sum_const,each s hs,Nat.nsmul_eq_mul]
+        exact dvd_add (dvd_mul_right _ _) (even w)
+  have eq : U J=X := by
+    ext x; simp only [U,mem_biUnion]
+    exact ⟨fun ⟨_,_,h⟩ => (mem_filter.mp h).1,fun hx => ⟨N x,mem_image_of_mem _ hx,mem_filter.mpr ⟨hx,rfl⟩⟩⟩
+  exact eq ▸ (joined J Subset.rfl).1
+
+private theorem identical_low_impossible_86 (ht : G.CliqueFree 3) (order : Fintype.card V=22)
+    (cap : ∀ x,G.degree x≤8) (types : 14≤(univ.image (fun x => G.neighborFinset x)).card)
+    (alpha : ∀ I : Finset V, Independent G I → I.card≤8)
+    (L : Finset V) (l : V) (hl : l∈L) (D : Finset V)
+    (common : ∀ x∈L,G.neighborFinset x=D) (lowD : D.card<8)
+    (profile : (L.card=1 ∧ D.card=4) ∨ (L.card=2 ∧ D.card=6) ∨ (L.card=4 ∧ D.card=7))
+    (others : ∀ x∉L,G.degree x=8) : False := by
+  classical
+  let N (x : V) := G.neighborFinset x
+  let U := L ∪ D
+  let X := Uᶜ
+  let k := 8-L.card
+  have low (x) (hx : x ∈ L) : G.degree x = D.card :=
+    (G.card_neighborFinset_eq_degree x).symm.trans (congrArg Finset.card (common x hx))
+  have ld : Disjoint L D := Finset.disjoint_left.mpr fun x hx xd => by
+    have xx := (common x hx).symm ▸ xd
+    exact (G.loopless.irrefl x) ((G.mem_neighborFinset _ _).mp xx)
+  have off {x} (hx : x ∈ X) : x ∉ L := fun h => (mem_compl.mp hx) (mem_union_left _ h)
+  have clean {x} (hx : x ∈ X) {j} (hj : j ∈ N x) : j ∉ L := by
+    intro jl
+    have m : x ∈ G.neighborFinset j := (G.mem_neighborFinset _ _).mpr ((G.mem_neighborFinset _ _).mp hj).symm
+    exact (mem_compl.mp hx) (mem_union_right _ (common j jl ▸ m))
+  have unionAll : X ∪ U = univ := by ext x; simp [X]; exact em' _
+  have sep : Disjoint X U := disjoint_compl_left
+  have us : U.card = L.card + D.card := card_union_of_disjoint ld
+  have close {v x} (hv : v ∈ X) (e : N x=N v) : x ∈ X := by
+    apply mem_compl.mpr
+    intro h
+    rcases mem_union.mp h with xl|xd
+    · have dEq := (G.card_neighborFinset_eq_degree x).symm.trans ((congrArg Finset.card e).trans (G.card_neighborFinset_eq_degree v))
+      rw [low x xl,others v (off hv)] at dEq
+      omega
+    · have m : x ∈ G.neighborFinset l := (common l hl).symm ▸ xd
+      have lx : l ∈ N x := (G.mem_neighborFinset _ _).mpr ((G.mem_neighborFinset _ _).mp m).symm
+      exact clean hv (e ▸ lx) hl
+  have twins (t) (hty : t ∈ X.image N) : 2 ≤ (X.filter (fun x => N x=t)).card := by
+    obtain ⟨v,hv,rfl⟩ := mem_image.mp hty
+    have b := local_twin_class G ht (by decide : 0 < 8) cap alpha v (others v (off hv))
+      (fun _ hj => others _ (clean hv hj))
+    rw [order] at b
+    have sub : univ.filter (fun x => N x = N v) ⊆ X.filter (fun x => N x = N v) := by
+      intro x h
+      exact mem_filter.mpr ⟨close hv (mem_filter.mp h).2,(mem_filter.mp h).2⟩
+    have z := card_le_card sub
+    change 3*8 ≤ 22 + (univ.filter (fun x => N x=N v)).card at b
+    omega
+
+  have xSize : X.card+L.card+D.card=22 := by
+    have sz := card_le_univ U
+    dsimp only [X]; rw [card_compl,order]; rw [order] at sz; omega
+  have many : 14≤(X.image N).card+D.card+1 := by
+    change 14≤(univ.image N).card at types
+    rw [← unionAll,image_union] at types
+    have h := card_union_le (X.image N) (U.image N)
+    have sub : U.image N⊆insert D (D.image N) := by
+      intro t tm
+      obtain ⟨x,hx,rfl⟩ := mem_image.mp tm
+      rcases mem_union.mp hx with xl|xd
+      · exact mem_insert.mpr (Or.inl (common x xl))
+      · exact mem_insert_of_mem (mem_image_of_mem _ xd)
+    have b := card_le_card sub
+    have c := card_insert_le D (D.image N)
+    have m := card_image_le (s:=D) (f:=N)
+    omega
+  let J := X.image N
+  let f (S : Finset V) := (X.filter (fun x => N x=S)).card
+  have total := sum_fiberwise_of_maps_to (s:=X) (t:=J) (g:=N) (fun x hx => mem_image_of_mem _ hx) (fun _ => (1:ℕ))
+  simp only [sum_const,Nat.nsmul_eq_mul,mul_one] at total
+  change (∑ S∈J,f S)=X.card at total
+  have base (S) (hs : S∈J) : 2≤f S := twins S hs
+  have min := sum_le_sum base
+  rw [sum_const,Nat.nsmul_eq_mul,total] at min
+  change 14≤J.card+D.card+1 at many
+  obtain ⟨l2,d6⟩ : L.card=2 ∧ D.card=6 := by rcases profile with h|h|h <;> omega
+  have pairs (S) (hs : S∈J) : f S=2 := by
+    have tail := sum_le_sum (s:=J.erase S) (fun R hr => base R (mem_erase.mp hr).2)
+    rw [sum_const,Nat.nsmul_eq_mul,card_erase_of_mem hs] at tail
+    have split := sum_erase_add (s:=J) f hs
+    have b := base S hs; omega
+  have eight := paired_rectangle G X pairs
+  have rowD (x) (hx : x ∈ D) : ∑ y ∈ X, arc G x y = k := by
+    have lx : x ∈ G.neighborFinset l := (common l hl).symm ▸ hx
+    have sub : L ⊆ N x := by
+      intro y yl
+      have xy : x ∈ G.neighborFinset y := (common y yl).symm ▸ hx
+      exact (G.mem_neighborFinset _ _).mpr ((G.mem_neighborFinset _ _).mp xy).symm
+    have e : X.filter (G.Adj x) = N x \ L := by
+      ext y
+      simp only [mem_filter,mem_sdiff]
+      constructor
+      · rintro ⟨yx,xy⟩
+        exact ⟨(G.mem_neighborFinset _ _).mpr xy,off yx⟩
+      · rintro ⟨xy,yl⟩
+        refine ⟨mem_compl.mpr (fun h => ?_),(G.mem_neighborFinset _ _).mp xy⟩
+        rcases mem_union.mp h with a|yd
+        · exact yl a
+        · exact neighbor_independent G ht l x y lx ((common l hl).symm ▸ yd) ((G.mem_neighborFinset _ _).mp xy)
+    have nx : (N x).card = 8 := (G.card_neighborFinset_eq_degree _).trans
+      (others x (fun xl => Finset.disjoint_left.mp ld xl hx))
+    simp only [arc,sum_boole,Nat.cast_id,e,card_sdiff_of_subset sub,nx,k]
+  have rowLow (x) (hx : x ∈ L) : ∑ y ∈ X, arc G x y = 0 := by
+    apply sum_eq_zero
+    intro y hy
+    have no : ¬ G.Adj x y := fun xy => clean hy ((G.mem_neighborFinset _ _).mpr xy.symm) hx
+    simp [arc,no]
+
+  have dx : rectangle G U X=36 := by
+    rw [show U=L∪D from rfl,rectangle_union G _ _ _ ld]
+    change (∑ x∈L,∑ y∈X,arc G x y)+(∑ x∈D,∑ y∈X,arc G x y)=36
+    rw [sum_eq_zero rowLow,zero_add,sum_congr rfl rowD,sum_const,Nat.nsmul_eq_mul,d6,show k=6 by dsimp [k]; omega]
+  have full : rectangle G univ X=X.card*8 := by
+    rw [rectangle_symm]
+    simp only [rectangle,arc_sum,sum_congr rfl (fun x hx => others x (off hx)),sum_const,Nat.nsmul_eq_mul]
+  rw [← unionAll,rectangle_union G _ _ _ sep,dx] at full
+  omega
+
+/-- In the 86-edge, degree-eight stratum a graph resisting the target cut
+has independence number eight and minimum degree at least five. At least
+two of the deficient vertices have different open neighborhoods. -/
+theorem cap_eight_frontier_86 (ht : G.CliqueFree 3) (order : Fintype.card V=22)
+    (mass : G.edgeFinset.card=86) (cap : ∀ x,G.degree x≤8)
+    (types : 14≤(univ.image (fun x => G.neighborFinset x)).card)
+    (bad : ¬∃ c : V → Bool,lossOn G univ c≤34) :
+    G.indepNum=8 ∧ (∀ x,5≤G.degree x) ∧
+      ∃ a b, G.degree a<8 ∧ G.degree b<8 ∧ G.neighborFinset a≠G.neighborFinset b := by
+  classical
+  have alpha (I : Finset V) (ind : Independent G I) : I.card≤8 := by
+    by_contra! h
+    obtain ⟨J,sub,nine⟩ := exists_subset_card_eq (show 9≤I.card by omega)
+    exact bad (independent_nine_cut_86 G ht order mass cap J nine (fun x hx y hy => ind x (sub hx) y (sub hy)))
+  let δ (x : V) := 8-G.degree x
+  have h := sum_congr (s₁:=(univ : Finset V)) rfl (fun x _ => show δ x+G.degree x=8 from Nat.sub_add_cancel (cap x))
+  simp only [sum_add_distrib,sum_const,card_univ,order,Nat.nsmul_eq_mul,G.sum_degrees_eq_twice_card_edges,mass] at h
+  have budget : ∑ x,δ x=4 := by omega
+  have deficient : ∃ a b, G.degree a<8 ∧ G.degree b<8 ∧ G.neighborFinset a≠G.neighborFinset b := by
+    by_contra! same
+    let L := univ.filter (fun x => G.degree x<8)
+    have others (x) (hx : x∉L) : G.degree x=8 := by
+      have d := cap x
+      have notlt : ¬G.degree x<8 := fun e => hx (mem_filter.mpr ⟨mem_univ _,e⟩)
+      omega
+    obtain ⟨l,hl⟩ : L.Nonempty := by
+      by_contra empty
+      have z : (∑ x,δ x)=0 := sum_eq_zero (fun x _ => by
+        have off : x∉L := fun hx => empty ⟨x,hx⟩
+        simp [δ,others x off])
+      omega
+    let D := G.neighborFinset l
+    have low : D.card<8 := by change (G.neighborFinset l).card<8; rw [G.card_neighborFinset_eq_degree]; exact (mem_filter.mp hl).2
+    have common (x) (hx : x∈L) : G.neighborFinset x=D := same x l (mem_filter.mp hx).2 (mem_filter.mp hl).2
+    have eq (x) : δ x=if x∈L then 8-D.card else 0 := by
+      by_cases xl : x∈L
+      · have d := (G.card_neighborFinset_eq_degree x).symm.trans (congrArg card (common x xl))
+        simp [δ,xl,d]
+      · simp [δ,xl,others x xl]
+    rw [sum_congr rfl (fun x _ => eq x)] at budget
+    simp only [sum_ite_mem,univ_inter,sum_const,Nat.nsmul_eq_mul] at budget
+    have lc := card_pos.mpr ⟨l,hl⟩
+    let g := 8-D.card
+    change L.card*g=4 at budget
+    have pos : 0<g := by dsimp [g]; omega
+    have bound : g≤4 := by have k := Nat.mul_le_mul_right g (show 1≤L.card by omega); simpa [budget] using k
+    have profile : (L.card=1 ∧ D.card=4) ∨ (L.card=2 ∧ D.card=6) ∨ (L.card=4 ∧ D.card=7) := by
+      have rel : g+D.card=8 := Nat.sub_add_cancel low.le
+      rcases (show g=1 ∨ g=2 ∨ g=3 ∨ g=4 by omega) with e|e|e|e <;> rw [e] at budget <;> omega
+    exact identical_low_impossible_86 G ht order cap types alpha L l hl D common low profile others
+  have minDeg (x : V) : 5≤G.degree x := by
+    obtain ⟨a,b,da,db,ne⟩ := deficient
+    have pick : ∃ y,y≠x ∧ G.degree y<8 := by
+      by_cases ax : a=x
+      · exact ⟨b,fun e => ne (congrArg (fun i => G.neighborFinset i) (ax.trans e.symm)),db⟩
+      · exact ⟨a,ax,da⟩
+    obtain ⟨y,ne,dy⟩ := pick
+    have pair := sum_le_sum_of_subset (f:=δ) (subset_univ ({x,y}:Finset V))
+    rw [sum_pair ne.symm,budget] at pair
+    dsimp [δ] at pair; omega
+  have high : ∃ x,G.degree x=8 := by
+    by_contra! none
+    have s := sum_le_sum (s:=(univ : Finset V)) (fun x _ => show G.degree x≤7 by have := cap x; have := none x; omega)
+    rw [sum_const,card_univ,order,Nat.nsmul_eq_mul,G.sum_degrees_eq_twice_card_edges,mass] at s
+    omega
+  obtain ⟨x,dx⟩ := high
+  have ind : G.IsIndepSet (G.neighborFinset x) :=
+    fun _ hy _ hz _ => neighbor_independent G ht x _ _ hy hz
+  have floor := ind.card_le_indepNum
+  rw [G.card_neighborFinset_eq_degree,dx] at floor
+  obtain ⟨I,hI⟩ := SimpleGraph.maximumIndepSet_exists (G:=G)
+  have top := alpha I (fun u hu v hv edge => hI.isIndepSet hu hv edge.ne edge)
+  rw [SimpleGraph.maximumIndepSet_card_eq_indepNum I hI] at top
+  exact ⟨by omega,minDeg,deficient⟩
+
+#print axioms cap_eight_frontier_86
+
+
 
 #print axioms extend_cut
 #print axioms adjacent_nines
