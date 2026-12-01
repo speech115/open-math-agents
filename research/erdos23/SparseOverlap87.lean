@@ -3163,4 +3163,647 @@ theorem cap_eight_five_edge_counts (sat : Maximal (fun H : SimpleGraph V => H.Cl
 
 #print axioms cap_eight_five_edge_counts
 
+/-- The five nonempty subsets of three labels that avoid the edge 0--1. -/
+private def threeMask : Fin 5 → Finset (Fin 3) :=
+  ![{0},{1},{2},{0,2},{1,2}]
+
+private theorem threeMask_complete : ∀ R : Finset (Fin 3), R≠∅ →
+    ¬(0∈R ∧ 1∈R) → ∃ i : Fin 5, threeMask i=R := by decide
+
+private def threeAllowed (w : Fin 3 → ℕ) (extra : Fin 5) : Finset (Fin 5) :=
+  univ.filter fun i =>
+    (∑ j ∈ threeMask i, w j) +
+    (univ.filter (fun k : Fin 5 => Disjoint (threeMask k) (threeMask i))).card +
+    (if Disjoint (threeMask extra) (threeMask i) then 1 else 0) = 7
+
+set_option maxRecDepth 8000 in
+private theorem threeAllowed_bound : ∀ a b c : Fin 9,
+    (a:ℕ)+b+c=8 → 2≤(a:ℕ) → 2≤(b:ℕ) → ∀ k, (threeAllowed ![(a:ℕ),b,c] k).card≤2 := by
+  decide
+
+private theorem image_bound_of_fibers {α β γ : Type*} [DecidableEq β] [DecidableEq γ]
+    (T : Finset α) (f : α → β) (g : α → γ)
+    (same : ∀ x∈T, ∀ y∈T, f x=f y → g x=g y) : (T.image g).card≤(T.image f).card := by
+  classical
+  by_cases empty : T=∅
+  · simp [empty]
+  obtain ⟨t,ht⟩ := nonempty_iff_ne_empty.mpr empty
+  let decode (v : β) := g (if h : ∃ x∈T, f x=v then h.choose else t)
+  apply card_le_card_of_surjOn decode
+  intro u hu
+  obtain ⟨x,hx,rfl⟩ := mem_image.mp hu
+  have hit : ∃ y∈T, f y=f x := ⟨x,hx,rfl⟩
+  refine ⟨f x,mem_image_of_mem _ hx,?_⟩
+  simpa only [decode,dif_pos hit] using same _ hit.choose_spec.1 x hx hit.choose_spec.2
+
+/-- Six vertices representing all five row types carry one duplicate. -/
+private theorem five_and_one {α : Type*} (P : Finset α) (row : α → Fin 5)
+    (six : P.card=6) (full : (P.image row).card=5) :
+    ∃ k : Fin 5, ∀ (test : Fin 5 → Bool),
+      (P.filter (fun x => test (row x)=true)).card =
+      (univ.filter (fun i : Fin 5 => test i=true)).card + (if test k then 1 else 0) := by
+  classical
+  let n (i : Fin 5) := (P.filter (fun x => row x=i)).card
+  have surj : P.image row=univ := eq_of_subset_of_card_le (subset_univ _) (by simpa using full.ge)
+  have pos (i) : 1≤n i := by
+    obtain ⟨x,hx,e⟩ := mem_image.mp (show i∈P.image row from surj ▸ mem_univ i)
+    exact card_pos.mpr ⟨x,mem_filter.mpr ⟨hx,e⟩⟩
+  have total : (∑ i, n i)=6 := (card_eq_sum_card_fiberwise (s:=P) (t:=univ)
+    (f:=row) (fun _ _ => mem_univ _)).symm.trans six
+  obtain ⟨k,hk⟩ : ∃ i, 2≤n i := by
+    by_contra! no
+    have eq (i : Fin 5) : n i=1 := by have := pos i; have := no i; omega
+    simp [eq] at total
+  have extra (i) : n i=1+(if i=k then 1 else 0) := by
+    have rest := sum_erase_add univ n (mem_univ k)
+    have four := sum_le_sum (s:=univ.erase k) (fun j _ => pos j)
+    simp only [sum_const,Nat.nsmul_eq_mul,mul_one,card_erase_of_mem (mem_univ k),card_univ,Fintype.card_fin] at four
+    by_cases e : i=k
+    · subst i; simp only [if_true]; omega
+    have mem : i∈univ.erase k := mem_erase.mpr ⟨e,mem_univ _⟩
+    have smaller := sum_erase_add (univ.erase k) n mem
+    have three := sum_le_sum (s:=(univ.erase k).erase i) (fun j _ => pos j)
+    simp only [sum_const,Nat.nsmul_eq_mul,mul_one,card_erase_of_mem mem,card_erase_of_mem (mem_univ k),
+      card_univ,Fintype.card_fin] at three
+    have := pos i
+    simp only [if_neg e]; omega
+  refine ⟨k,fun test => ?_⟩
+  let F := univ.filter (fun i : Fin 5 => test i=true)
+  have count := sum_card_fiberwise_eq_card_filter P F row
+  have seteq : P.filter (fun x => row x ∈ F)=P.filter (fun x => test (row x)=true) := by
+    ext x; simp [F]
+  rw [seteq] at count
+  change (∑ i ∈ F, n i)=_ at count
+  rw [← count,sum_congr rfl (fun i _ => extra i),sum_add_distrib]
+  simp [F]
+
+private theorem three_mask_capacity {α : Type*} (P Q : Finset α) (row : α → Fin 5)
+    (w : Fin 3 → ℕ) (total : w 0+w 1+w 2=8) (a : 2≤w 0) (b : 2≤w 1)
+    (ps : P.card=6) (qs : Q.card=6)
+    (left : ∀ x∈P, (∑ j ∈ threeMask (row x),w j)+
+      (Q.filter (fun y => Disjoint (threeMask (row x)) (threeMask (row y)))).card=7)
+    (right : ∀ y∈Q, (∑ j ∈ threeMask (row y),w j)+
+      (P.filter (fun x => Disjoint (threeMask (row x)) (threeMask (row y)))).card=7) :
+    (P.image row).card+(Q.image row).card≤8 := by
+  classical
+  have bound (T U : Finset α) (ts : T.card=6) (all : (T.image row).card=5)
+      (h : ∀ y∈U, (∑ j ∈ threeMask (row y),w j)+
+        (T.filter (fun x => Disjoint (threeMask (row x)) (threeMask (row y)))).card=7) :
+      (U.image row).card≤2 := by
+    obtain ⟨k,hk⟩ := five_and_one T row ts all
+    have sub : U.image row ⊆ threeAllowed w k := by
+      intro i hi
+      obtain ⟨y,hy,rfl⟩ := mem_image.mp hi
+      have count := hk (fun i => decide (Disjoint (threeMask i) (threeMask (row y))))
+      simp only [decide_eq_true_eq] at count
+      have eq := h y hy
+      rw [count] at eq
+      exact mem_filter.mpr ⟨mem_univ _,by simpa [Nat.add_assoc] using eq⟩
+    have e : w=![w 0,w 1,w 2] := by funext i; fin_cases i <;> rfl
+    have small := threeAllowed_bound ⟨w 0,by omega⟩ ⟨w 1,by omega⟩ ⟨w 2,by omega⟩ total a b k
+    exact (card_le_card sub).trans (by simpa only [← e] using small)
+  have p : (P.image row).card≤5 := card_le_univ _
+  have q : (Q.image row).card≤5 := card_le_univ _
+  by_cases pf : (P.image row).card=5
+  · have := bound P Q ps pf right; omega
+  by_cases qf : (Q.image row).card=5
+  · have := bound Q P qs qf (fun x hx => by simpa only [disjoint_comm] using left x hx)
+    omega
+  omega
+
+/-- Within either exclusive side the outside row determines the whole
+neighborhood, so only one type per row contributes to the global count. -/
+private theorem adjacent_type_bound (ht : G.CliqueFree 3) (a b : V)
+    (N : V → Finset V) (ndef : ∀ x, N x=G.neighborFinset x)
+    (P Q Z : Finset V) (pd : P=(N a).erase b) (qd : Q=(N b).erase a)
+    (zd : Z=(N a ∪ N b)ᶜ) (S : V → Finset V) (sd : ∀ x, S x=N x ∩ Z)
+    (rule : ∀ p∈P, ∀ q∈Q, G.Adj p q ↔ Disjoint (S p) (S q)) :
+    (univ.image N).card ≤ 2+(Z.image N).card+(P.image S).card+(Q.image S).card := by
+  classical
+  have mem (x y) : y∈N x ↔ G.Adj x y := by rw [ndef,G.mem_neighborFinset]
+  have side (u v : V) (T U : Finset V) (td : T=(N u).erase v) (ud : U=(N v).erase u)
+      (zd' : Z=(N u ∪ N v)ᶜ) (r : ∀ x∈T, ∀ y∈U, G.Adj x y ↔ Disjoint (S x) (S y)) :
+      (T.image N).card≤(T.image S).card := by
+    apply image_bound_of_fibers
+    intro x hx y hy eq
+    have xu := (mem u x).mp (mem_erase.mp (td ▸ hx)).2
+    have yu := (mem u y).mp (mem_erase.mp (td ▸ hy)).2
+    ext z
+    by_cases zu : z=u
+    · subst z; exact iff_of_true ((mem x u).mpr xu.symm) ((mem y u).mpr yu.symm)
+    by_cases zz : z∈Z
+    · have h := congrArg (fun t : Finset V => z∈t) eq
+      simpa [sd,zz] using Iff.of_eq h
+    by_cases zv : z∈N v
+    · have m : z∈U := ud ▸ mem_erase.mpr ⟨zu,zv⟩
+      rw [mem,mem,r x hx z m,r y hy z m,eq]
+    · have n : z∈N u := by
+        have out : z∈N u ∪ N v := by simpa only [zd',notMem_compl] using zz
+        exact (mem_union.mp out).resolve_right zv
+      have nz := (mem u z).mp n
+      rw [mem,mem]
+      exact iff_of_false (fun xz => ht _ (SimpleGraph.is3Clique_triple_iff.mpr ⟨xu,nz,xz⟩))
+        (fun yz => ht _ (SimpleGraph.is3Clique_triple_iff.mpr ⟨yu,nz,yz⟩))
+  have l := side a b P Q pd qd zd rule
+  have r := side b a Q P qd pd (by rw [zd,union_comm]) (fun x hx y hy =>
+    (G.adj_comm _ _).trans ((rule y hy x hx).trans disjoint_comm))
+  let K : Finset V := {a,b}
+  have all : univ=K ∪ Z ∪ P ∪ Q := by
+    ext x; simp only [mem_univ,true_iff,K,mem_union,mem_insert,mem_singleton,pd,qd,zd,mem_compl,mem_erase]
+    tauto
+  have k : (K.image N).card≤2 := card_image_le.trans (show K.card≤2 from card_le_two)
+  have upper : (univ.image N).card≤(K.image N).card+(Z.image N).card+(P.image N).card+(Q.image N).card := by
+    rw [all]; simp only [image_union]
+    exact (card_union_le _ _).trans (Nat.add_le_add_right ((card_union_le _ _).trans
+      (Nat.add_le_add_right (card_union_le _ _) _)) _)
+  omega
+
+/-- Compressing outside rows by equal open neighborhoods preserves
+their sizes (with class weights), their equality and their disjointness. -/
+private theorem row_compression {ι : Type*} [Fintype ι] [DecidableEq ι]
+    (Z : Finset V) (tag : V → ι)
+    (twins : ∀ x∈Z, ∀ y∈Z, tag x=tag y → G.neighborFinset x=G.neighborFinset y) :
+    let S (x : V) := G.neighborFinset x ∩ Z
+    let R (x : V) := (S x).image tag
+    let w (i : ι) := (Z.filter (fun z => tag z=i)).card
+    (∀ x, (S x).card=∑ i ∈ R x, w i) ∧
+    (∀ x y, R x=R y → S x=S y) ∧
+    (∀ x y, Disjoint (S x) (S y) ↔ Disjoint (R x) (R y)) := by
+  classical
+  let S (x : V) := G.neighborFinset x ∩ Z
+  let R (x : V) := (S x).image tag
+  have rel {x y} : x∈G.neighborFinset y ↔ y∈G.neighborFinset x := by simp [G.adj_comm]
+  have lift (x z) (hz : z∈Z) : z∈S x ↔ tag z∈R x := by
+    refine ⟨fun h => mem_image_of_mem _ h,fun h => ?_⟩
+    obtain ⟨u,hu,eq⟩ := mem_image.mp h
+    obtain ⟨ux,uz⟩ := mem_inter.mp hu
+    exact mem_inter.mpr ⟨rel.mpr ((twins u uz z hz eq) ▸ rel.mp ux),hz⟩
+  refine ⟨?_,?_,?_⟩
+  · intro x
+    change (S x).card=∑ i ∈ R x, _
+    rw [card_eq_sum_card_image tag (S x)]
+    apply sum_congr rfl
+    intro i hi
+    congr 1
+    ext z
+    simp only [mem_filter]
+    exact ⟨fun ⟨s,e⟩ => ⟨(mem_inter.mp s).2,e⟩,fun ⟨zZ,e⟩ => ⟨(lift x z zZ).mpr (e ▸ hi),e⟩⟩
+  · intro x y eq
+    ext z
+    by_cases hz : z∈Z
+    · change R x=R y at eq
+      change z∈S x ↔ z∈S y; rw [lift _ _ hz,lift _ _ hz,eq]
+    · simp [hz]
+  · intro x y
+    constructor
+    · intro dis
+      refine disjoint_left.mpr (fun i ix iy => ?_)
+      obtain ⟨z,hz,rfl⟩ := mem_image.mp ix
+      exact disjoint_left.mp dis hz ((lift y z (mem_inter.mp hz).2).mpr iy)
+    · intro dis
+      exact disjoint_left.mpr fun z zx zy =>
+        disjoint_left.mp dis (mem_image_of_mem _ zx) (mem_image_of_mem _ zy)
+
+private theorem three_class_rows (ht : G.CliqueFree 3) (Z : Finset V) (zs : Z.card=8)
+    (u v : V) (uz : u∈Z) (vz : v∈Z) (uv : G.Adj u v)
+    (few : (Z.image (fun x => G.neighborFinset x)).card≤3)
+    (fiber : ∀ z∈Z, 2≤(Z.filter (fun x => G.neighborFinset x=G.neighborFinset z)).card) :
+    let S (x : V) := G.neighborFinset x ∩ Z
+    ∃ (w : Fin 3 → ℕ) (row : V → Fin 5),
+      w 0+w 1+w 2=8 ∧ 2≤w 0 ∧ 2≤w 1 ∧
+      (∀ x, (S x).Nonempty → (S x).card=∑ i ∈ threeMask (row x),w i) ∧
+      (∀ x y, (S x).Nonempty → (S y).Nonempty → row x=row y → S x=S y) ∧
+      (∀ x y, (S x).Nonempty → (S y).Nonempty →
+        (Disjoint (S x) (S y) ↔ Disjoint (threeMask (row x)) (threeMask (row y)))) := by
+  classical
+  let N (x : V) := G.neighborFinset x
+  let S (x : V) := N x ∩ Z
+  let J := Z.image N
+  have ne : N u≠N v := by
+    intro e
+    have vv : v∈N v := e ▸ (show v∈N u from (G.mem_neighborFinset _ _).mpr uv)
+    exact G.loopless.irrefl _ ((G.mem_neighborFinset _ _).mp vv)
+  let tag (z : V) : Fin 3 := if N z=N u then 0 else if N z=N v then 1 else 2
+  have twin (x) (hx : x∈Z) (y) (hy : y∈Z) (eq : tag x=tag y) : N x=N y := by
+    by_contra diff
+    by_cases xu : N x=N u <;> by_cases yu : N y=N u <;> by_cases xv : N x=N v <;> by_cases yv : N y=N v <;>
+      simp_all [tag]
+    have inc : ({N x,N y,N u,N v} : Finset (Finset V)) ⊆ J := by
+      simp only [insert_subset_iff,singleton_subset_iff]
+      exact ⟨mem_image_of_mem _ hx,mem_image_of_mem _ hy,mem_image_of_mem _ uz,mem_image_of_mem _ vz⟩
+    have h := (card_le_card inc).trans few
+    simp [diff,xu,yu,xv,yv,ne] at h
+  let R (x : V) := (S x).image tag
+  let w (i : Fin 3) := (Z.filter (fun x => tag x=i)).card
+  obtain ⟨mass,same,apart⟩ := row_compression G Z tag twin
+  have zero : tag u=0 := by simp [tag]
+  have one : tag v=1 := by simp [tag,ne.symm]
+  have weights (x) (hx : x∈Z) : 2≤w (tag x) := by
+    apply (fiber x hx).trans (card_le_card ?_)
+    intro y hy
+    obtain ⟨yz,e⟩ := mem_filter.mp hy
+    change N y=N x at e
+    exact mem_filter.mpr ⟨yz,by simp only [tag,e]⟩
+  have no (x) : ¬(0∈R x ∧ 1∈R x) := by
+    rintro ⟨h₀,h₁⟩
+    obtain ⟨z,zx,eq⟩ := mem_image.mp h₀
+    obtain ⟨t,tx,et⟩ := mem_image.mp h₁
+    have zu := twin z (mem_inter.mp zx).2 u uz (eq.trans zero.symm)
+    have tv := twin t (mem_inter.mp tx).2 v vz (et.trans one.symm)
+    have rel {k l} : k∈N l ↔ l∈N k := by simp [N,G.adj_comm]
+    have xu : x∈N u := zu ▸ rel.mp (mem_inter.mp zx).1
+    have xv : x∈N v := tv ▸ rel.mp (mem_inter.mp tx).1
+    exact ht _ (SimpleGraph.is3Clique_triple_iff.mpr ⟨uv,(G.mem_neighborFinset _ _).mp xu,(G.mem_neighborFinset _ _).mp xv⟩)
+  have found (x) (h : (S x).Nonempty) : ∃ i, threeMask i=R x :=
+    threeMask_complete (R x) (h.image tag).ne_empty (no x)
+  let row (x : V) := if h : (S x).Nonempty then (found x h).choose else 0
+  have spec (x) (hx : (S x).Nonempty) : threeMask (row x)=R x := by
+    simp only [row,dif_pos hx]; exact (found x hx).choose_spec
+  have total := card_eq_sum_card_fiberwise (s:=Z) (t:=univ) (f:=tag) (fun _ _ => mem_univ _)
+  change Z.card=∑ i, w i at total
+  rw [zs,Fin.sum_univ_three] at total
+  refine ⟨w,row,total.symm,zero ▸ weights u uz,one ▸ weights v vz,?_,?_,?_⟩
+  · intro x hx; rw [spec x hx]; exact mass x
+  · intro x y hx hy e
+    exact same x y ((spec x hx).symm.trans ((congrArg threeMask e).trans (spec y hy)))
+  · intro x y hx hy
+    rw [spec x hx,spec y hy]; exact apart x y
+
+/-- In a cut obstruction the eight outside vertices have four different
+open neighborhoods. Each such neighborhood is shared by exactly two of them. -/
+theorem adjacent_four_twin_pairs (sat : Maximal (fun H : SimpleGraph V => H.CliqueFree 3) G)
+    (order : Fintype.card V=22) (mass : G.edgeFinset.card=87) (a b : V) (edge : G.Adj a b)
+    (da : G.degree a=7) (db : G.degree b=7) (others : ∀ x, x≠a → x≠b → G.degree x=8)
+    (types : 14≤(univ.image (fun x => G.neighborFinset x)).card)
+    (bad : ¬∃ f : V → Bool, lossOn G univ f≤34) :
+    let N (x : V) := G.neighborFinset x
+    let Z := (N a ∪ N b)ᶜ
+    (Z.image N).card=4 ∧ ∀ z∈Z, (Z.filter (fun x => N x=N z)).card=2 := by
+  classical
+  let N (x : V) := G.neighborFinset x
+  let P := (N a).erase b
+  let Q := (N b).erase a
+  let Z := (N a ∪ N b)ᶜ
+  let S (x : V) := N x ∩ Z
+  let J := Z.image N
+  obtain ⟨zs,fiber,_⟩ := adjacent_clean_geometry G sat.prop order mass a b edge da db others bad
+  change Z.card=8 at zs
+  obtain ⟨ps,qs,_,left,right,rule⟩ := adjacent_exclusive_profile G sat order mass a b edge da db others bad
+  have low := adjacent_type_bound G sat.prop a b N (fun _ => rfl) P Q Z rfl rfl rfl S (fun _ => rfl) rule
+  have min (t) (ht : t∈J) : 2≤(Z.filter (fun x => N x=t)).card := by
+    obtain ⟨x,hx,rfl⟩ := mem_image.mp ht; exact fiber x hx
+  have total := (card_eq_sum_card_image N Z).symm
+  change (∑ t∈J, (Z.filter (fun x => N x=t)).card)=Z.card at total
+  rw [zs] at total
+  have upper := sum_le_sum min
+  rw [sum_const,Nat.nsmul_eq_mul,total] at upper
+  have four : J.card=4 := by
+    by_contra h
+    have few : J.card≤3 := by omega
+    obtain ⟨u,uz,v,vz,uv⟩ : ∃ u∈Z, ∃ v∈Z, G.Adj u v := by
+      by_contra! none
+      have z (x) (hx : x∈Z) : N x ∩ Z=∅ := eq_empty_iff_forall_notMem.mpr
+        fun y hy => none x hx y (mem_inter.mp hy).2 ((G.mem_neighborFinset _ _).mp (mem_inter.mp hy).1)
+      have zero : (∑ x∈Z, (N x ∩ Z).card)=0 := sum_eq_zero fun x hx => by rw [z x hx,card_empty]
+      have h := adjacent_clean_frontier G sat.prop order mass a b edge da db others bad
+      change (∑ x∈Z, (N x ∩ Z).card)=8 ∨ (∑ x∈Z, (N x ∩ Z).card)=12 ∨
+        (∑ x∈Z, (N x ∩ Z).card)=16 ∨ (∑ x∈Z, (N x ∩ Z).card)=18 ∨ (∑ x∈Z, (N x ∩ Z).card)=24 at h
+      omega
+    obtain ⟨w,row,tw,wu,wv,weight,decode,apart⟩ := three_class_rows G sat.prop Z zs u v uz vz uv few fiber
+    have nonL (x) (hx : x∈P) : (S x).Nonempty := card_pos.mp (Nat.lt_of_lt_of_le (by decide : 0<2) (left x hx).1)
+    have nonR (x) (hx : x∈Q) : (S x).Nonempty := card_pos.mp (Nat.lt_of_lt_of_le (by decide : 0<2) (right x hx).1)
+    have cross (x) (hx : x∈P) (y) (hy : y∈Q) : G.Adj x y ↔ Disjoint (threeMask (row x)) (threeMask (row y)) :=
+      (rule x hx y hy).trans (apart x y (nonL x hx) (nonR y hy))
+    have lp (x) (hx : x∈P) : N x ∩ Q=Q.filter (fun y => Disjoint (threeMask (row x)) (threeMask (row y))) := by
+      ext y; simp only [mem_inter,mem_filter,N,G.mem_neighborFinset]
+      exact ⟨fun ⟨e,hy⟩ => ⟨hy,(cross x hx y hy).mp e⟩,fun ⟨hy,e⟩ => ⟨(cross x hx y hy).mpr e,hy⟩⟩
+    have rq (y) (hy : y∈Q) : N y ∩ P=P.filter (fun x => Disjoint (threeMask (row x)) (threeMask (row y))) := by
+      ext x; simp only [mem_inter,mem_filter,N,G.mem_neighborFinset,G.adj_comm y x]
+      exact ⟨fun ⟨e,hx⟩ => ⟨hx,(cross x hx y hy).mp e⟩,fun ⟨hx,e⟩ => ⟨(cross x hx y hy).mpr e,hx⟩⟩
+    have leftEq (x) (hx : x∈P) := (left x hx).2.2
+    have rightEq (y) (hy : y∈Q) := (right y hy).2.2
+    have cap := three_mask_capacity P Q row w tw wu wv ps qs
+      (fun x hx => by have h := leftEq x hx; change (S x).card+(N x ∩ Q).card=7 at h
+                      rw [← weight x (nonL x hx),← lp x hx]; exact h)
+      (fun y hy => by have h := rightEq y hy; change (S y).card+(N y ∩ P).card=7 at h
+                      rw [← weight y (nonR y hy),← rq y hy]; exact h)
+    have localL := image_bound_of_fibers P row S (fun x hx y hy => decode x y (nonL x hx) (nonL y hy))
+    have localR := image_bound_of_fibers Q row S (fun x hx y hy => decode x y (nonR x hx) (nonR y hy))
+    change (univ.image N).card≤2+J.card+(P.image S).card+(Q.image S).card at low
+    change 14≤(univ.image N).card at types
+    omega
+  refine ⟨four,fun x hx => ?_⟩
+  have t : N x∈J := mem_image_of_mem _ hx
+  have other := sum_le_sum (s:=J.erase (N x)) (fun j hj => min j (mem_of_mem_erase hj))
+  rw [sum_const,Nat.nsmul_eq_mul,card_erase_of_mem t,four] at other
+  have rest := sum_erase_add J (fun j => (Z.filter (fun y => N y=j)).card) t
+  have lo := min _ t
+  rw [total] at rest
+  change (Z.filter (fun y => N y=N x)).card=2
+  omega
+
+#print axioms adjacent_four_twin_pairs
+
+/-- Four equal-neighborhood pairs compress the outside graph to a graph
+on four labeled vertices. The six exclusive vertices on each side give
+independent rows in that graph. Opposite rows are linked precisely when
+disjoint, and the two sides together need at least eight row types. -/
+theorem adjacent_four_row_model (sat : Maximal (fun H : SimpleGraph V => H.CliqueFree 3) G)
+    (order : Fintype.card V=22) (mass : G.edgeFinset.card=87) (a b : V) (edge : G.Adj a b)
+    (da : G.degree a=7) (db : G.degree b=7) (others : ∀ x, x≠a → x≠b → G.degree x=8)
+    (types : 14≤(univ.image (fun x => G.neighborFinset x)).card)
+    (bad : ¬∃ f : V → Bool, lossOn G univ f≤34) :
+    let N (x : V) := G.neighborFinset x
+    let P := (N a).erase b
+    let Q := (N b).erase a
+    let Z := (N a ∪ N b)ᶜ
+    ∃ (rep : Fin 4 → V) (tag : V → Fin 4),
+      let H := G.comap rep
+      let R (x : V) := (N x ∩ Z).image tag
+      (∀ i, rep i∈Z ∧ tag (rep i)=i ∧ (Z.filter (fun z => tag z=i)).card=2) ∧
+      (∀ z∈Z, N z=N (rep (tag z))) ∧
+      (G.induce (Z:Set V)).edgeFinset.card=4*H.edgeFinset.card ∧
+      (∀ x, ∀ i∈R x, ∀ j∈R x, ¬ H.Adj i j) ∧
+      (∀ p∈P, ∀ q∈Q, G.Adj p q ↔ Disjoint (R p) (R q)) ∧
+      (∀ p∈P, 1≤(R p).card ∧ (R p).card≤3 ∧ 2*(R p).card+
+        (Q.filter (fun q => Disjoint (R p) (R q))).card=7) ∧
+      (∀ q∈Q, 1≤(R q).card ∧ (R q).card≤3 ∧ 2*(R q).card+
+        (P.filter (fun p => Disjoint (R p) (R q))).card=7) ∧
+      8≤(P.image R).card+(Q.image R).card := by
+  classical
+  let N (x : V) := G.neighborFinset x
+  let P := (N a).erase b
+  let Q := (N b).erase a
+  let Z := (N a ∪ N b)ᶜ
+  let S (x : V) := N x ∩ Z
+  let J := Z.image N
+  obtain ⟨four,pairs⟩ := adjacent_four_twin_pairs G sat order mass a b edge da db others types bad
+  let e : Fin 4 ≃ J := (Fintype.equivFinOfCardEq ((Fintype.card_coe J).trans four)).symm
+  have witness (i : Fin 4) : ∃ z∈Z, N z=(e i).val := mem_image.mp (e i).property
+  choose rep inside spec using witness
+  let tag (x : V) := if h : x∈Z then e.symm ⟨N x,mem_image_of_mem _ h⟩ else 0
+  have tag_iff (x) (hx : x∈Z) (i) : tag x=i ↔ N x=N (rep i) := by
+    simp only [tag,dif_pos hx,spec]
+    exact ⟨fun h => congrArg Subtype.val ((e.apply_symm_apply _).symm.trans (congrArg e h)),
+      fun h => e.symm_apply_eq.mpr (Subtype.ext h)⟩
+  have twin (x) (hx : x∈Z) := (tag_iff x hx (tag x)).mp rfl
+  have weights (i) : (Z.filter (fun x => tag x=i)).card=2 := by
+    rw [← pairs _ (inside i)]
+    congr 1; ext x
+    simp only [mem_filter]
+    exact and_congr_right fun hx => tag_iff x hx i
+  let R (x : V) := (S x).image tag
+  let H := G.comap rep
+  obtain ⟨sizes,recover,apart⟩ := row_compression G Z tag (fun x hx y hy h =>
+    (tag_iff x hx (tag y)).mp h |>.trans (twin y hy).symm)
+  have double (x) : (S x).card=2*(R x).card := by
+    have h := sizes x
+    change (S x).card=∑ i∈R x, (Z.filter (fun z => tag z=i)).card at h
+    simpa only [weights,sum_const,Nat.nsmul_eq_mul,Nat.mul_comm] using h
+  have members (x i) : i∈R x ↔ G.Adj x (rep i) := by
+    have flip {s t : V} : s∈N t ↔ t∈N s := by simp [N,G.adj_comm]
+    constructor
+    · intro h; obtain ⟨z,m,t⟩ := mem_image.mp h
+      have eq := (tag_iff z (mem_inter.mp m).2 i).mp t
+      exact ((G.mem_neighborFinset _ _).mp (show x∈N (rep i) from eq ▸ flip.mp (mem_inter.mp m).1)).symm
+    · intro h
+      exact mem_image.mpr ⟨rep i,mem_inter.mpr ⟨(G.mem_neighborFinset _ _).mpr h,inside i⟩,
+        (tag_iff _ (inside i) i).mpr rfl⟩
+  have deg (i) : (R (rep i)).card=H.degree i := by
+    rw [← H.card_neighborFinset_eq_degree]
+    congr 1
+    ext j
+    exact (members (rep i) j).trans (H.mem_neighborFinset _ _).symm
+  have twice : (G.induce (Z:Set V)).edgeFinset.card=4*H.edgeFinset.card := by
+    have grouped := sum_fiberwise_of_maps_to (s:=Z) (t:=univ) (g:=tag)
+      (fun _ _ => mem_univ _) (fun z => (S z).card)
+    have row (i) : (∑ z∈Z.filter (fun x => tag x=i), (S z).card)=4*H.degree i := by
+      have eq (z) (hz : z∈Z.filter (fun x => tag x=i)) : (S z).card=(S (rep i)).card := by
+        have h := (tag_iff z (mem_filter.mp hz).1 i).mp (mem_filter.mp hz).2
+        simp only [S,h]
+      rw [sum_congr rfl eq,sum_const,Nat.nsmul_eq_mul,weights,double,deg]
+      omega
+    rw [sum_congr rfl (fun i _ => row i),← mul_sum,H.sum_degrees_eq_twice_card_edges] at grouped
+    have d := twice_induced_edges G Z
+    change (∑ z∈Z, (S z).card)=_ at d
+    omega
+  obtain ⟨_,_,_,left,right,rule⟩ := adjacent_exclusive_profile G sat order mass a b edge da db others bad
+  have cross (p) (hp : p∈P) (q) (hq : q∈Q) : G.Adj p q ↔ Disjoint (R p) (R q) :=
+    (rule p hp q hq).trans (apart p q)
+  have l (p) (hp : p∈P) : N p ∩ Q=Q.filter (fun q => Disjoint (R p) (R q)) := by
+    ext q; simp only [N,mem_inter,mem_filter,G.mem_neighborFinset]
+    exact ⟨fun ⟨h,hq⟩ => ⟨hq,(cross p hp q hq).mp h⟩,fun ⟨hq,h⟩ => ⟨(cross p hp q hq).mpr h,hq⟩⟩
+  have r (q) (hq : q∈Q) : N q ∩ P=P.filter (fun p => Disjoint (R p) (R q)) := by
+    ext p; simp only [N,mem_inter,mem_filter,G.mem_neighborFinset,G.adj_comm q p]
+    exact ⟨fun ⟨h,hp⟩ => ⟨hp,(cross p hp q hq).mp h⟩,fun ⟨hp,h⟩ => ⟨(cross p hp q hq).mpr h,hp⟩⟩
+  refine ⟨rep,tag,fun i => ⟨inside i,(tag_iff _ (inside i) i).mpr rfl,weights i⟩,twin,twice,?_,cross,?_,?_,?_⟩
+  · intro x i hi j hj ij
+    exact sat.prop _ (SimpleGraph.is3Clique_triple_iff.mpr ⟨(members x i).mp hi,(members x j).mp hj,ij⟩)
+  · intro p hp
+    have h := left p hp
+    change 2≤(S p).card ∧ (S p).card≤6 ∧ (S p).card+(N p ∩ Q).card=7 at h
+    obtain ⟨lo,hi,eq⟩ := h
+    rw [double] at lo hi eq
+    rw [l p hp] at eq
+    exact ⟨show 1≤(R p).card by omega,show (R p).card≤3 by omega,eq⟩
+  · intro q hq
+    have h := right q hq
+    change 2≤(S q).card ∧ (S q).card≤6 ∧ (S q).card+(N q ∩ P).card=7 at h
+    obtain ⟨lo,hi,eq⟩ := h
+    rw [double] at lo hi eq
+    rw [r q hq] at eq
+    exact ⟨show 1≤(R q).card by omega,show (R q).card≤3 by omega,eq⟩
+  · have bound := adjacent_type_bound G sat.prop a b N (fun _ => rfl) P Q Z rfl rfl rfl S (fun _ => rfl) rule
+    have lcap := image_bound_of_fibers P R S (fun x _ y _ => recover x y)
+    have rcap := image_bound_of_fibers Q R S (fun x _ y _ => recover x y)
+    change 14≤(univ.image N).card at types
+    change (Z.image N).card=4 at four
+    change 8≤(P.image R).card+(Q.image R).card
+    omega
+
+#print axioms adjacent_four_row_model
+
+/-- At 87 edges and maximum degree eight, only outside edge counts four,
+eight and twelve can survive the seventeen-edge cut bound. -/
+theorem cap_eight_paired_counts (sat : Maximal (fun H : SimpleGraph V => H.CliqueFree 3) G)
+    (order : Fintype.card V=22) (mass : G.edgeFinset.card=87) (cap : ∀ x, G.degree x≤8)
+    (types : 14≤(univ.image (fun x => G.neighborFinset x)).card) :
+    (∃ f : V → Bool, lossOn G univ f≤34) ∨
+      ∃ a b : V, G.Adj a b ∧ G.degree a=7 ∧ G.degree b=7 ∧ (∀ x, x≠a → x≠b → G.degree x=8) ∧
+        let N (x : V) := G.neighborFinset x
+        let Z := (N a ∪ N b)ᶜ
+        let m := (G.induce (Z:Set V)).edgeFinset.card
+        (m=4 ∨ m=8 ∨ m=12) ∧ (Z.image N).card=4 ∧
+          ∀ z∈Z, (Z.filter (fun x => N x=N z)).card=2 := by
+  classical
+  by_cases ok : ∃ f : V → Bool, lossOn G univ f≤34
+  · exact Or.inl ok
+  obtain ⟨a,b,edge,da,db,other,counts,_⟩ := (cap_eight_five_edge_counts G sat order mass cap types).resolve_left ok
+  obtain ⟨rep,_,_,_,eq,_⟩ := adjacent_four_row_model G sat order mass a b edge da db other types ok
+  obtain ⟨four,pair⟩ := adjacent_four_twin_pairs G sat order mass a b edge da db other types ok
+  exact Or.inr ⟨a,b,edge,da,db,other,by dsimp only at counts eq ⊢; omega,four,pair⟩
+
+#print axioms cap_eight_paired_counts
+
+/-!
+## Classification of the four-pair model (written proof)
+
+The following argument connects `adjacent_four_row_model` to `PairStar.cut`.
+The Lean declarations above and the template cut below are machine-checked.
+Formalizing this classification is the remaining step in a kernel proof of
+the 87-edge, maximum-degree-eight layer.
+
+Write P and Q for the two exclusive six-sets. Their rows are nonempty
+independent subsets of the four labels of size one, two or three. The
+number of cross-neighbors of a row of size s is 7−2s, and opposite
+rows are linked exactly when disjoint. Thus a singleton sees five
+opposite rows, a double sees three, and a triple sees one. In particular,
+a triple missing label i forces exactly one opposite singleton {i}.
+That singleton in turn forces exactly one row on the original side to
+contain i. The two six-sets require at least eight distinct row types
+in total, counting a type once on each side on which it occurs.
+
+Let m count edges on the eight outside vertices. The quotient has m/4
+edges and is triangle-free. On each side, write n₁,n₂,n₃ for the
+multiplicities of the three row sizes. There are six rows and their
+cross-degrees sum to 10+m. Consequently
+2(n₁−n₃)=m−8, interpreted over the integers.
+
+**Four edges.** Each side has two more triples than singletons. Both
+sides have triples, which force singletons opposite, so each has at
+least three triples. An independent triple must omit an endpoint of
+the quotient edge. There are at most two different triples and some
+triple occurs twice on each side. If this side also contained a different
+triple missing j, exactly one row on this side could contain j. Both
+copies of the repeated triple contain j. Thus all its triples agree.
+The size counts on a side are either (2,0,4) or (1,2,3). These permit
+at most three and four distinct rows, respectively. Eight types require
+(1,2,3) on both sides with two different doubles on each. A double
+intersects every opposite triple and has three neighbors. It must
+therefore be disjoint from both opposite doubles. Only its complement
+can be a disjoint two-set on four labels, giving a contradiction.
+
+**Eight edges.** The two edges of the quotient have at most one common
+endpoint, so there is at most one independent triple. Each side has as
+many triples as singletons. If one side has no triples it consists of
+doubles and cannot supply a singleton opposite a triple. Then both sides
+consist of doubles. Each occurring double needs three copies of its
+complement opposite, so there are at most two types on each side.
+
+Otherwise both sides use the same triple T. Write c for its missing
+label. The singleton {c} occurs exactly once on each side. Its degree
+five implies that the other five rows on the opposite side all avoid c.
+Any double can therefore see only opposite singletons, because two
+two-sets in T intersect. If a side has a double, the opposite side
+requires at least three singletons and equally many triples, leaving
+no doubles. Take P to be a side without doubles. It has three triples
+and three singletons. Any singleton on Q with a label in T would meet
+all three P triples and fall short of degree five. Hence Q has one
+singleton {c}, one triple, and four doubles. Some P singleton {d}
+has d in T. It meets the Q triple and must be disjoint from all four
+Q doubles. All four are therefore T minus {d}. P has at most four
+types and Q at most three, again insufficient.
+
+**Twelve edges, path.** A triangle-free graph on four vertices with
+three edges is a star or a four-vertex path. A path admits no independent
+triple. Each side then has two singletons and four doubles. A double
+needs three neighbors and therefore its complement occurs as an opposite
+double. Both it and its complement are independent, so they give a proper
+bipartition of the connected path. Write X,Y for its two color classes.
+These are the only possible doubles on either side. To reach eight types,
+each side must have both doubles and two distinct singletons.
+
+Each Q singleton label occurs in exactly one P row. If the two Q
+singletons lay in different color classes, P could have at most one
+copy of X and one of Y, instead of four doubles. Thus the Q singletons
+occupy both labels of one color class, say X. P contains exactly one
+double X and neither of its singletons can lie in X. Its two singletons
+therefore occupy both labels of Y, so Q has exactly one Y double. But
+the P double X misses both Q singleton vertices as neighbors (their
+labels lie in X) and sees only that one Y double, short of degree three.
+
+**Twelve edges, star.** Write C for the center and T for the three
+leaves. Each vertex of the center pair has six neighbors among the
+leaf pairs and total degree eight. Hence some exclusive row contains
+C. Independence makes that row {C}. Degree five then forces exactly one
+opposite row {C}, which forces exactly one on the original side. All
+remaining rows are nonempty subsets of T. If a side has t leaf triples,
+it has t+1 leaf singletons and 4−2t doubles, by the size counts.
+Each side has a leaf singleton. Two opposite triples would both contain
+its label, although at most one opposite row can contain that label.
+Thus t≤1 on each side. If t=0 on P, it has only one leaf singleton.
+A Q double would need two copies of the P leaf singleton complementary
+to it within T, in addition to the P center row. This is impossible.
+But t≤1 forces at least two Q doubles. Interchanging sides proves that
+both have t=1.
+
+Each side now has one center row, two leaf singletons, two doubles and
+one triple. Each double needs two identical leaf singletons on the other
+side, so all leaf singletons on each side agree and the opposite doubles
+are their complements within T. The two singleton labels must differ:
+an opposite triple already accounts for the unique opposite row
+containing a singleton's label. Relabeling the leaf singletons I on P
+and K on Q, with J the remaining leaf, gives exactly the template below.
+The two low vertices see each other and their own six-set; neither sees
+an outside vertex. Edges within the outside set follow the star. The
+rows give all exclusive-to-outside edges, disjointness gives all edges
+between P and Q, and each of P and Q is independent. These facts give
+the class map, sizes and adjacency bound required by `PairStar.cut`.
+Its coloring leaves fourteen undirected edges and excludes the final
+configuration from a cut obstruction.
+-/
+
+/-! ## The remaining star template
+
+Classes are ordered as the two low vertices, four types on their first
+exclusive side, four on the second side, then the four outside pairs.
+With center C and leaves I,J,K, the first side has rows C, I, IJ, IJK
+and the second side has rows C, K, JK, IJK. -/
+
+namespace PairStar
+/-- Number of vertices in each class of the labeled star template. -/
+def classSize : Fin 14 → ℕ := ![1,1,1,2,2,1,1,2,2,1,2,2,2,2]
+
+/-- Upper triangular adjacency list, with one entry per class. -/
+def laterNeighbors : Fin 14 → List (Fin 14) :=
+  ![[1,2,3,4,5],[6,7,8,9],[7,8,9,10],[6,7,8,11],[6,7,11,12],[6,11,12,13],
+    [10],[13],[12,13],[11,12,13],[11,12,13],[],[],[]]
+
+def Linked (i j : Fin 14) : Prop := j ∈ laterNeighbors i ∨ i ∈ laterNeighbors j
+
+instance (i j : Fin 14) : Decidable (Linked i j) :=
+  inferInstanceAs (Decidable (_ ∨ _))
+
+private def color (i : Fin 14) : Bool := i ∈ ([1,3,4,5,8,9,10] : List (Fin 14))
+
+/-- Every graph supported by the displayed template with its prescribed
+class sizes admits a cut leaving at most fourteen undirected edges. -/
+theorem cut (label : V → Fin 14)
+    (sizes : ∀ i, (univ.filter (fun x => label x=i)).card=classSize i)
+    (edges : ∀ x y, G.Adj x y → Linked (label x) (label y)) :
+    ∃ f : V → Bool, lossOn G univ f≤28 := by
+  classical
+  let cost (i j : Fin 14) : ℕ := if Linked i j ∧ color i=color j then 1 else 0
+  have group (g : Fin 14 → ℕ) : (∑ x, g (label x))=∑ i, classSize i*g i := by
+    rw [← sum_fiberwise_of_maps_to (s:=univ) (t:=univ) (g:=label) (fun _ _ => mem_univ _) (fun x => g (label x))]
+    apply sum_congr rfl
+    intro i _
+    rw [sum_congr rfl (fun x hx => congrArg g (mem_filter.mp hx).2),sum_const,Nat.nsmul_eq_mul,sizes]
+  have score : (∑ i, classSize i*∑ j, classSize j*cost i j)=28 := by decide
+  refine ⟨fun x => color (label x),?_⟩
+  change (∑ x, ∑ y, if G.Adj x y ∧ color (label x)=color (label y) then 1 else 0)≤28
+  calc
+    _ ≤ ∑ x, ∑ y, cost (label x) (label y) := by
+      apply sum_le_sum; intro x _
+      apply sum_le_sum; intro y _
+      by_cases h : G.Adj x y ∧ color (label x)=color (label y)
+      · simp [cost,h,edges x y h.1]
+      · simp [h]
+    _ = ∑ x, ∑ j, classSize j*cost (label x) j := sum_congr rfl (fun x _ => group (cost (label x)))
+    _ = ∑ i, classSize i*∑ j, classSize j*cost i j := group (fun i => ∑ j, classSize j*cost i j)
+    _ = 28 := score
+end PairStar
+
+#print axioms PairStar.cut
+
 end Erdos23SparseOverlap
