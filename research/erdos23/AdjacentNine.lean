@@ -8597,6 +8597,227 @@ theorem six_fully_covered_88 (sat : Maximal (fun K : SimpleGraph V => K.CliqueFr
   have r := bound (M\S) sdiff_subset ind'
   rw [card_sdiff_of_subset sm,m13] at r; omega
 
+/-- In a triangle-free residual graph on thirteen vertices with 34 edges,
+coverage by independent six-sets and two disjoint such sets force one of
+the two sides to meet at least 33 edges. -/
+private theorem covered_thirteen (ht : G.CliqueFree 3) (M : Finset V) (size : M.card = 13)
+    (edges : (∑ x ∈ M, (mask G M x).card) = 68)
+    (cover : ∀ z ∈ M, ∃ S ⊆ M, S.card = 6 ∧ z ∈ S ∧ Independent G S)
+    (P Q : Finset V) (pm : P ⊆ M) (qm : Q ⊆ M) (p6 : P.card = 6) (q6 : Q.card = 6)
+    (ip : Independent G P) (iq : Independent G Q) (pq : Disjoint P Q) :
+    ∃ T ⊆ M, T.card = 6 ∧ Independent G T ∧ 33 ≤ ∑ x ∈ T, (mask G M x).card := by
+  classical
+  let d (x : V) := (mask G M x).card
+  have sub : P ∪ Q ⊆ M := union_subset pm qm
+  obtain ⟨z,sz⟩ := card_eq_one.mp (show (M \ (P ∪ Q)).card = 1 by
+    rw [card_sdiff_of_subset sub,card_union_of_disjoint pq,size,p6,q6])
+  have zh : z ∈ M \ (P ∪ Q) := sz ▸ mem_singleton_self _
+  obtain ⟨zm,zout⟩ := mem_sdiff.mp zh
+  have zp : z ∉ P := fun h => zout (mem_union_left _ h)
+  have zq : z ∉ Q := fun h => zout (mem_union_right _ h)
+  have parts : P ∪ Q ∪ {z} = M := sz ▸ union_sdiff_of_subset sub
+  let X := mask G P z
+  let Y := mask G Q z
+  have dz : Disjoint (P ∪ Q) {z} := disjoint_singleton_right.mpr zout
+  let flag (x : V) : ℕ := if G.Adj z x then 1 else 0
+  have ledger (x) : d x = (mask G P x).card + (mask G Q x).card + flag x := by
+    change (mask G M x).card = _
+    rw [← parts,mask_add G x _ _ dz,mask_add G x _ _ pq]
+    by_cases e : G.Adj z x <;> simp [mask,flag,G.adj_comm x z,e]
+  have emptyMask {I : Finset V} (ii : Independent G I) {x} (hx : x ∈ I) : mask G I x = ∅ :=
+    eq_empty_iff_forall_notMem.mpr fun y hy => ii x hx y (mem_inter.mp hy).2 ((G.mem_neighborFinset _ _).mp (mem_inter.mp hy).1)
+  have rp (x) (hx : x ∈ P) : d x = (mask G Q x).card + flag x := by simpa [emptyMask ip hx] using ledger x
+  have rq (x) (hx : x ∈ Q) : d x = (mask G P x).card + flag x := by simpa [emptyMask iq hx] using ledger x
+  have rz : d z = X.card + Y.card := by simpa [flag,X,Y] using ledger z
+  have flagSum (I : Finset V) : (∑ x ∈ I, flag x) = (mask G I z).card := by
+    have eq : I.filter (G.Adj z) = mask G I z := by ext; simp [mask,and_comm]
+    simp [flag,eq]
+  have sum := sum_union (f := d) dz
+  rw [parts,sum_union pq,sum_singleton,rz,sum_congr rfl rp,sum_congr rfl rq,sum_add_distrib,sum_add_distrib,
+    flagSum,flagSum,internal_sum G Q P] at sum
+  change (∑ x ∈ M, (mask G M x).card) = (_ + X.card) + (_ + Y.card) + (X.card + Y.card) at sum
+  let c := ∑ x ∈ P, (mask G Q x).card
+  change (∑ x ∈ M, (mask G M x).card) = (c+X.card)+(c+Y.card)+(X.card+Y.card) at sum
+  have total : c+X.card+Y.card = 34 := by omega
+  obtain ⟨S,sm,s6,zs,iS⟩ := cover z zm
+  let L := P ∩ S
+  let R := Q ∩ S
+  have lr : Disjoint L R := pq.mono inter_subset_left inter_subset_left
+  have ls : L ⊆ S := inter_subset_right
+  have rs : R ⊆ S := inter_subset_right
+  have sliced : L ∪ R ∪ {z} = S := by
+    apply Subset.antisymm (union_subset (union_subset ls rs) (singleton_subset_iff.mpr zs))
+    intro i si
+    have hi := sm si
+    rw [← parts] at hi
+    rcases mem_union.mp hi with h|h
+    · rcases mem_union.mp h with h|h
+      · exact mem_union_left _ (mem_union_left _ (mem_inter.mpr ⟨h,si⟩))
+      · exact mem_union_left _ (mem_union_right _ (mem_inter.mpr ⟨h,si⟩))
+    · exact mem_union_right _ h
+  have zl : Disjoint (L ∪ R) {z} := dz.mono_left (union_subset_union inter_subset_left inter_subset_left)
+  have sliceCount := congrArg Finset.card sliced
+  rw [card_union_of_disjoint zl,card_union_of_disjoint lr,card_singleton,s6] at sliceCount
+  have separated (I : Finset V) : Disjoint (mask G I z) (I ∩ S) :=
+    disjoint_left.mpr fun i xi li => iS z zs i (mem_inter.mp li).2
+      ((G.mem_neighborFinset _ _).mp (mem_inter.mp xi).1)
+  have capacity (I : Finset V) :
+      (mask G I z).card + (I ∩ S).card ≤ I.card := by
+    rw [← card_union_of_disjoint (separated I)]
+    exact card_le_card (union_subset inter_subset_right inter_subset_left)
+  have px : X.card + L.card ≤ 6 := (capacity P).trans_eq p6
+  have qy : Y.card + R.card ≤ 6 := (capacity Q).trans_eq q6
+  have rows (i) (_ : i ∈ P) : (mask G Q i).card + (if i ∈ X then Y.card else 0) +
+      (if i ∈ L then R.card else 0) ≤ 6 := by
+    by_cases xi : i ∈ X
+    · have nli : i ∉ L := disjoint_left.mp (separated P) xi
+      have adj := (G.mem_neighborFinset _ _).mp (mem_inter.mp xi).1
+      have sep : Disjoint (mask G Q i) Y := (mask_disjoint G ht Q adj).symm
+      simp only [xi,if_true,nli,if_false,Nat.add_zero,← card_union_of_disjoint sep]
+      exact (card_le_card (union_subset inter_subset_right inter_subset_right)).trans_eq q6
+    · by_cases li : i ∈ L
+      · have sep : Disjoint (mask G Q i) R := disjoint_left.mpr fun j hj rj =>
+          iS i (ls li) j (rs rj) ((G.mem_neighborFinset _ _).mp (mem_inter.mp hj).1)
+        simp only [xi,if_false,Nat.add_zero,li,if_true,← card_union_of_disjoint sep]
+        exact (card_le_card (union_subset inter_subset_right inter_subset_left)).trans_eq q6
+      · simpa only [xi,li,if_false,Nat.add_zero] using
+          (card_le_card (show mask G Q i ⊆ Q from inter_subset_right)).trans_eq q6
+  have indicator (U : Finset V) (up : U ⊆ P) (n : ℕ) :
+      (∑ i ∈ P, if i ∈ U then n else 0) = U.card*n := by
+    have heq : P.filter (· ∈ U) = U := by ext i; simp only [mem_filter]; exact ⟨And.right,fun h => ⟨up h,h⟩⟩
+    rw [← sum_filter,heq,sum_const,Nat.nsmul_eq_mul]
+  have rect := sum_le_sum rows
+  rw [sum_add_distrib,sum_add_distrib,indicator X inter_subset_right,indicator L inter_subset_left,
+    sum_const,Nat.nsmul_eq_mul,p6] at rect
+  change c + X.card*Y.card + L.card*R.card ≤ 6*6 at rect
+  have small : X.card ≤ 1 ∨ Y.card ≤ 1 := by
+    by_contra! large
+    have h1 := Nat.mul_le_mul_right Y.card (show 2 ≤ X.card by omega)
+    have h2 := Nat.mul_le_mul_left X.card (show 2 ≤ Y.card by omega)
+    simp only [two_mul,mul_two] at h1 h2
+    have xy : X.card+Y.card ≤ X.card*Y.card := by omega
+    have lr4 : 4 ≤ L.card*R.card := by
+      have opts : (L.card=1 ∧ R.card=4) ∨ (L.card=2 ∧ R.card=3) ∨
+          (L.card=3 ∧ R.card=2) ∨ (L.card=4 ∧ R.card=1) := by omega
+      rcases opts with h|h|h|h <;> rw [h.1,h.2] <;> decide
+    omega
+  rcases small with x|y
+  · refine ⟨Q,qm,q6,iq,?_⟩
+    change 33 ≤ ∑ i ∈ Q, d i
+    rw [sum_congr rfl rq,sum_add_distrib,flagSum,internal_sum G Q P]
+    change 33 ≤ c+Y.card
+    omega
+  · refine ⟨P,pm,p6,ip,?_⟩
+    change 33 ≤ ∑ i ∈ P, d i
+    rw [sum_congr rfl rp,sum_add_distrib,flagSum]
+    change 33 ≤ c+X.card
+    omega
+
+/-- For a maximal triangle-free graph on 22 vertices with 88 edges, degree
+cap nine, six vertices of degree nine and at least fourteen neighborhood
+types, three common neighbors of the six highs suffice for a 17-edge cut. -/
+theorem six_three_common_cut_88 (sat : Maximal (fun H : SimpleGraph V => H.CliqueFree 3) G)
+    (order : Fintype.card V = 22) (cap : ∀ x, G.degree x ≤ 9) (mass : G.edgeFinset.card = 88)
+    (six : (univ.filter (fun x => G.degree x = 9)).card = 6)
+    (types : 14 ≤ (univ.image (fun x => G.neighborFinset x)).card)
+    (three : (univ.filter (fun x => ∀ a ∈ univ.filter (fun v => G.degree v = 9),
+      x ∈ G.neighborFinset a)).card = 3) : ∃ c : V → Bool, lossOn G univ c ≤ 34 := by
+  classical
+  by_contra bad
+  let A := univ.filter (fun x => G.degree x = 9)
+  let F := univ.filter fun x => ∀ a ∈ A, x ∈ G.neighborFinset a
+  let K := Aᶜ \ A.biUnion (fun a => G.neighborFinset a)
+  let M := Aᶜ \ (F ∪ K)
+  change A.card = 6 at six
+  change F.card = 3 at three
+  obtain ⟨empty,profiles⟩ := six_fully_covered_88 G sat order cap mass six types bad
+  change K = ∅ at empty
+  change (F.card=2 ∧ M.card=14) ∨ (F.card=3 ∧ M.card=13 ∧ _ ∧ _) at profiles
+  obtain ⟨_,m13,regular,_⟩ := profiles.resolve_left (fun h => by omega)
+  change ∀ x ∈ M, G.degree x = 8 at regular
+  have ia : Independent G A := (obstruction_profile G sat.prop order cap bad).1
+  obtain ⟨a₀,ha₀⟩ := card_pos.mp (show 0 < A.card by omega)
+  have fl : F ⊆ Aᶜ := fun f hf => mem_compl.mpr fun af =>
+    ia a₀ ha₀ f af ((G.mem_neighborFinset _ _).mp ((mem_filter.mp hf).2 a₀ ha₀))
+  have defM : M = Aᶜ \ F := by simp [M,empty]
+  have rem : Aᶜ = F ∪ M := by rw [defM,union_sdiff_of_subset fl]
+  have fm : Disjoint F M := disjoint_left.mpr fun x f m => (mem_sdiff.mp m).2 (mem_union_left _ f)
+  have support (f) (hf : f ∈ F) : G.neighborFinset f ⊆ A := by
+    intro x nx
+    by_contra ax
+    have kx : x ∈ K := by
+      refine mem_sdiff.mpr ⟨mem_compl.mpr ax,?_⟩
+      intro b
+      obtain ⟨j,hj,xj⟩ := mem_biUnion.mp b
+      exact neighbor_independent G sat.prop j f x ((mem_filter.mp hf).2 j hj) xj ((G.mem_neighborFinset _ _).mp nx)
+    rw [empty] at kx
+    exact notMem_empty _ kx
+  have degA (a) (aa : a ∈ A) : G.degree a = 9 := (mem_filter.mp aa).2
+  have sixM (a) (aa : a ∈ A) : (mask G M a).card = 6 := by
+    have outside : G.neighborFinset a ⊆ Aᶜ := fun x hx => mem_compl.mpr fun ax =>
+      ia a aa x ax ((G.mem_neighborFinset _ _).mp hx)
+    have ins : F ⊆ G.neighborFinset a := fun f hf => (mem_filter.mp hf).2 a aa
+    have split := mask_add G a F M fm
+    rw [← rem,show mask G Aᶜ a = G.neighborFinset a from inter_eq_left.mpr outside,
+      show mask G F a = F from inter_eq_right.mpr ins,G.card_neighborFinset_eq_degree,degA a aa,three] at split
+    omega
+  have covered (x) (xm : x ∈ M) : ∃ a ∈ A, x ∈ G.neighborFinset a := by
+    apply mem_biUnion.mp
+    by_contra miss
+    have kx : x ∈ K := mem_sdiff.mpr ⟨(mem_sdiff.mp xm).1,miss⟩
+    rw [empty] at kx
+    exact notMem_empty _ kx
+  have ind (x) : Independent G (mask G M x) := fun i hi j hj => neighbor_independent G sat.prop x i j
+    (mem_inter.mp hi).1 (mem_inter.mp hj).1
+  have cover (x) (xm : x ∈ M) : ∃ S ⊆ M, S.card = 6 ∧ x ∈ S ∧ Independent G S := by
+    obtain ⟨a,aa,xa⟩ := covered x xm
+    exact ⟨mask G M a,inter_subset_right,sixM a aa,mem_inter.mpr ⟨xa,xm⟩,ind a⟩
+  have edges := (six_common_core_88 G sat.prop order cap mass six bad).2.2.2.2.2.1
+  change (∑ x ∈ M, (mask G M x).card) + 2*(∑ x ∈ K, G.degree x) = 68 + ∑ x ∈ K, (mask G K x).card at edges
+  simp only [empty,sum_empty,Nat.mul_zero,Nat.add_zero] at edges
+  have big : ∃ h ∈ M, 6 ≤ (mask G M h).card := by
+    by_contra! small
+    have lim := sum_le_sum (s := M) (fun x hx => show (mask G M x).card ≤ 5 by have := small x hx; omega)
+    rw [sum_const,Nat.nsmul_eq_mul,m13] at lim
+    omega
+  obtain ⟨h,hm,hd⟩ := big
+  obtain ⟨P,ps,p6⟩ := exists_subset_card_eq hd
+  obtain ⟨a,aa,ha⟩ := covered h hm
+  let Q := mask G M a
+  have pq : Disjoint P Q := ((mask_disjoint G sat.prop M ((G.mem_neighborFinset _ _).mp ha)).symm).mono_left ps
+  obtain ⟨T,tm,t6,it,internal⟩ := covered_thirteen G sat.prop M m13 edges cover P Q
+    (ps.trans inter_subset_right) inter_subset_right p6 (sixM a aa)
+    (fun i hi j hj => ind h i (ps hi) j (ps hj)) (ind a) pq
+  obtain ⟨base,_,degrees⟩ := core_balance G (K := ∅) ia (by simp) (by simp)
+    (by simpa using rem) fm (by simpa using support)
+  simp only [union_empty,sum_empty,Nat.zero_add] at base degrees
+  rw [edges] at base
+  have ds : Disjoint A T := disjoint_left.mpr fun x ax tx => mem_compl.mp (mem_sdiff.mp (tm tx)).1 ax
+  have move := shift_into G A T ds it
+  rw [base] at move
+  have d := sum_congr (s₁ := T) rfl (fun x hx => degrees x (tm hx))
+  rw [sum_add_distrib] at d
+  have dsix := sum_congr (s₁ := T) rfl (fun x hx => regular x (tm hx))
+  rw [sum_const,Nat.nsmul_eq_mul,t6] at dsix
+  exact bad ⟨(fun x => decide (x ∈ A ∪ T)),by omega⟩
+
+/-- Under the six-high hypotheses, failure of a 17-edge cut leaves exactly
+two common neighbors and fourteen residual vertices, each covered by a high. -/
+theorem six_last_profile_88 (sat : Maximal (fun H : SimpleGraph V => H.CliqueFree 3) G)
+    (order : Fintype.card V = 22) (cap : ∀ x, G.degree x ≤ 9) (mass : G.edgeFinset.card = 88)
+    (six : (univ.filter (fun x => G.degree x = 9)).card = 6)
+    (types : 14 ≤ (univ.image (fun x => G.neighborFinset x)).card)
+    (bad : ¬ ∃ c : V → Bool, lossOn G univ c ≤ 34) :
+    let A := univ.filter (fun x => G.degree x = 9)
+    let F := univ.filter fun x => ∀ a ∈ A, x ∈ G.neighborFinset a
+    let K := Aᶜ \ A.biUnion (fun a => G.neighborFinset a)
+    let M := Aᶜ \ (F ∪ K)
+    K = ∅ ∧ F.card = 2 ∧ M.card = 14 := by
+  intro A F K M
+  obtain ⟨empty,cases⟩ := six_fully_covered_88 G sat order cap mass six types bad
+  refine ⟨empty,?_⟩
+  exact cases.resolve_right (fun h => bad (six_three_common_cut_88 G sat order cap mass six types h.1))
+
 #print axioms extend_cut
 #print axioms adjacent_nines
 #print axioms obstruction_profile
@@ -8657,4 +8878,6 @@ theorem six_fully_covered_88 (sat : Maximal (fun K : SimpleGraph V => K.CliqueFr
 #print axioms six_one_uncovered_cut_88
 #print axioms six_uncovered_types_cut_88
 #print axioms six_fully_covered_88
+#print axioms six_three_common_cut_88
+#print axioms six_last_profile_88
 end Erdos23AdjacentNine
