@@ -11,13 +11,13 @@ open private TwelveResidual.central_pairs from CubicResidual
 variable {V : Type*} [Fintype V] (G : SimpleGraph V)
 
 /-- A residual component consisting of one edge forces a central vertex
-with at least five residual neighbours whenever the residual has ten edges. -/
-theorem adjacent_sevens_ten_single_edge_wide_86 (sat : Maximal (fun H : SimpleGraph V => H.CliqueFree 3) G)
+with at least five residual neighbours whenever the residual has at least eight edges. -/
+theorem adjacent_sevens_single_edge_wide_86 (sat : Maximal (fun H : SimpleGraph V => H.CliqueFree 3) G)
     (order : Fintype.card V=22) (mass : G.edgeFinset.card=86) (cap : ∀ x,G.degree x≤8)
     {u v : V} (uv : G.Adj u v) (du : G.degree u=7) (dv : G.degree v=7) :
     let F := (G.neighborFinset u∪G.neighborFinset v)ᶜ
     let C := (G.neighborFinset u∪G.neighborFinset v)\{u,v}
-    (G.induce (F:Set V)).edgeFinset.card=10 →
+    8≤(G.induce (F:Set V)).edgeFinset.card →
     ∀ p∈F,∀ q∈F,G.Adj p q → (G.neighborFinset p∩F).card=1 → (G.neighborFinset q∩F).card=1 →
     ∃ x∈C,5≤(G.neighborFinset x∩F).card := by
   classical
@@ -127,7 +127,25 @@ theorem adjacent_sevens_ten_single_edge_wide_86 (sat : Maximal (fun H : SimpleGr
   have sums := sum_congr (s₁:=F) rfl (fun i im => vol i im)
   change (∑ i∈F,((mask G C i).card+((mask G F i).card+d i)))=(∑ _i∈F,8) at sums
   have inside : (∑ i∈F,(mask G F i).card)=2*(G.induce (F:Set V)).edgeFinset.card := FiveHighParts.induced_volume G F
-  rw [sum_add_distrib,sum_add_distrib,inside,size,sum_const,fc,Nat.nsmul_eq_mul,internal_sum G F C] at sums
+  rw [sum_add_distrib,sum_add_distrib,inside,sum_const,fc,Nat.nsmul_eq_mul,internal_sum G F C] at sums
+  have pairF : ({p,q}:Finset V)⊆F := insert_subset pf (singleton_subset_iff.mpr qf)
+  have paid := sum_le_sum_of_subset (f:=d) pairF
+  rw [sum_pair pq.ne] at paid
   omega
+#print axioms adjacent_sevens_single_edge_wide_86
+
+/-- A residual component consisting of one edge forces a central vertex
+with at least five residual neighbours whenever the residual has ten edges. -/
+theorem adjacent_sevens_ten_single_edge_wide_86 (sat : Maximal (fun H : SimpleGraph V => H.CliqueFree 3) G)
+    (order : Fintype.card V=22) (mass : G.edgeFinset.card=86) (cap : ∀ x,G.degree x≤8)
+    {u v : V} (uv : G.Adj u v) (du : G.degree u=7) (dv : G.degree v=7) :
+    let F := (G.neighborFinset u∪G.neighborFinset v)ᶜ
+    let C := (G.neighborFinset u∪G.neighborFinset v)\{u,v}
+    (G.induce (F:Set V)).edgeFinset.card=10 →
+    ∀ p∈F,∀ q∈F,G.Adj p q → (G.neighborFinset p∩F).card=1 → (G.neighborFinset q∩F).card=1 →
+    ∃ x∈C,5≤(G.neighborFinset x∩F).card := by
+  intro F C ten
+  exact adjacent_sevens_single_edge_wide_86 G sat order mass cap uv du dv
+    (show 8≤(G.induce (F:Set V)).edgeFinset.card by omega)
 #print axioms adjacent_sevens_ten_single_edge_wide_86
 end Erdos23AdjacentNine.TenFinish
