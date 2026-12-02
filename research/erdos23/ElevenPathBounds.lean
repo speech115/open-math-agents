@@ -22,27 +22,49 @@ structure Template where
 private def fee (m : Template) (a b : SquareCut.Count) := SquareCut.dot a (fun i => SquareCut.holes b i+1-m.width i)
 private def wide (m : Template) (a : SquareCut.Count) := decide (20≤SquareCut.dot a (m.width))
 private def deltas := List.Nat.antidiagonalTuple 5 2
-private def passes (m : Template) (a : SquareCut.Count) := deltas.all fun d =>
+private def passes (gap : Bool) (m : Template) (a : SquareCut.Count) := deltas.all fun d =>
   let need (i : Fin 4) := m.room i-SquareCut.weights a i-d ⟨i.val,by omega⟩
   (SquareCut.rows (need 0) (need 1) (need 2) (need 3)).all fun b =>
-    !wide m b || decide (2<fee m a b+fee m b a+d 0+d 1+d 2+d 3)
-def audit (m : Template) (x y : ℕ) := (List.range (m.room 2-1)).all fun z =>
-  (List.range (m.room 3-1)).all fun w => (SquareCut.rows x y (z+1) (w+1)).all fun a =>
-    !wide m a || passes m a
+    !wide m b || decide ((gap=true → 0<a 5+b 5) → 2<fee m a b+fee m b a+d 0+d 1+d 2+d 3)
+def cell (gap : Bool) (m : Template) (x y z w : ℕ) :=
+  (SquareCut.rows x y z w).all fun a => !wide m a || passes gap m a
+def auditWith (gap : Bool) (m : Template) (x y : ℕ) :=
+  if x<m.room 0 ∧ y<m.room 1 then
+    (List.range (m.room 2-1)).all fun z =>
+      (List.range (m.room 3-1)).all fun w => cell gap m x y (z+1) (w+1)
+  else true
+theorem audit_of_cells (gap : Bool) (m : Template)
+    (h : ∀ (i : Fin (m.room 0-1)) (j : Fin (m.room 1-1)) (k : Fin (m.room 2-1)) (l : Fin (m.room 3-1)),
+      cell gap m (i.val+1) (j.val+1) (k.val+1) (l.val+1)=true) :
+    ∀ i j : Fin 6,auditWith gap m (i.val+1) (j.val+1)=true := by
+  intro i j
+  unfold auditWith
+  split
+  · rename_i lim
+    apply List.all_eq_true.mpr
+    intro z zm
+    apply List.all_eq_true.mpr
+    intro w wm
+    exact h ⟨i.val,by omega⟩ ⟨j.val,by omega⟩ ⟨z,List.mem_range.mp zm⟩ ⟨w,List.mem_range.mp wm⟩
+  · rfl
+def audit := auditWith false
+
 open scoped Classical
 open SquareCut
 variable {V : Type*} [Fintype V] (G : SimpleGraph V)
 
 /-- Exclude any residual numberable by the template once its two six-row
 incidence counts are incompatible with the degree deficit. -/
-theorem exclude (m : Template)
+theorem excludeWith (gap : Bool) (m : Template)
+    (endpoints : gap=true → m.graph (m.pin 0) (m.pin 2)=false ∧
+      ∀ j,¬(m.graph (m.pin 0) j=true ∧ m.graph (m.pin 2) j=true))
     (markerEdges : m.graph (m.pin 0) (m.pin 3)=true ∧ m.graph (m.pin 1) (m.pin 2)=true ∧ m.graph (m.pin 1) (m.pin 3)=true)
     (pinInj : Function.Injective m.pin)
     (room_eq : ∀ i,(univ.filter (fun j => m.graph (m.pin i) j)).card+m.room i=8)
     (roomBound : ∀ i,m.room i≤7)
     (row_bound : ∀ (S : Finset (Fin 8)) (k : Fin 8),
       (∀ i∈S,∀ j∈S,m.graph i j=false) → (∀ i,SquareCut.bits k i=true ↔ m.pin i∈S) → S.card≤m.width k)
-    (scan : ∀ i j : Fin 6,audit m (i.val+1) (j.val+1)=true)
+    (scan : ∀ i j : Fin 6,auditWith gap m (i.val+1) (j.val+1)=true)
     (sat : Maximal (fun H : SimpleGraph V => H.CliqueFree 3) G)
     (order : Fintype.card V=22) (mass : G.edgeFinset.card=86) (cap : ∀ x,G.degree x≤8)
     {u v : V} (uv : G.Adj u v) (du : G.degree u=7) (dv : G.degree v=7) :
@@ -181,13 +203,15 @@ theorem exclude (m : Template)
   have jx : j.val+1=SquareCut.weights (f U) 1 := by dsimp [j]; omega
   have all := scan i j
   rw [ix,jx] at all
+  have allowed : SquareCut.weights (f U) 0<m.room 0 ∧ SquareCut.weights (f U) 1<m.room 1 := by omega
+  simp only [auditWith,if_pos allowed] at all
   have c := List.all_eq_true.mp all (SquareCut.weights (f U) 2-1) (List.mem_range.mpr (by omega))
   have g := List.all_eq_true.mp c (SquareCut.weights (f U) 3-1) (List.mem_range.mpr (by omega))
   rw [show SquareCut.weights (f U) 2-1+1=SquareCut.weights (f U) 2 by omega,
     show SquareCut.weights (f U) 3-1+1=SquareCut.weights (f U) 3 by omega] at g
   have ok := List.all_eq_true.mp g _ left
   rw [wideSide U (by simp)] at ok
-  have pass : passes m (f U)=true := ok
+  have pass : passes gap m (f U)=true := ok
   let deficit : Fin 5 → ℕ := ![d (mark 0),d (mark 1),d (mark 2),d (mark 3),
     2-(d (mark 0)+d (mark 1)+d (mark 2)+d (mark 3))]
   have dm : deficit∈deltas := by
@@ -203,8 +227,48 @@ theorem exclude (m : Template)
   simp only [calcNeed] at onDelta
   have impossible := List.all_eq_true.mp onDelta (f D) right
   rw [wideSide D (by simp)] at impossible
-  have high := of_decide_eq_true (show decide (2<fee m (f U) (f D)+fee m (f D) (f U)+d (mark 0)+d (mark 1)+d (mark 2)+d (mark 3))=true from impossible)
+  have occupied : gap=true → 0<f U 5+f D 5 := by
+    intro last
+    obtain ⟨missing,absent⟩ := endpoints last
+    have off : ¬G.Adj (mark 0) (mark 2) := fun h => Bool.noConfusion (missing.symm.trans ((adj ..).mp h))
+    obtain ⟨z,az,bz⟩ := ResidualSupports.common_neighbor G sat (fun h => (by decide : (0:Fin 4)≠2) (inj h)) off
+    have zf : z∉F := by
+      intro hm
+      obtain ⟨j,h⟩ := e.surjective ⟨z,hm⟩
+      have hz := congrArg Subtype.val h
+      exact absent j ⟨(adj ..).mp (hz.symm ▸ az),(adj ..).mp (hz.symm ▸ bz)⟩
+    have root : z∉({u,v}:Finset V) := by
+      have no : ¬G.Adj u (mark 0) ∧ ¬G.Adj v (mark 0) := by simpa [F] using inF 0
+      simp only [mem_insert,mem_singleton]; rintro (rfl|rfl)
+      · exact no.1 az.symm
+      · exact no.2 az.symm
+    have inside : z∈C := mem_sdiff.mpr ⟨of_not_not (fun h => zf (mem_compl.mpr h)),root⟩
+    have which : ∀ t : Fin 8,SquareCut.bits t 0=true → SquareCut.bits t 2=true → t=5 := by decide
+    have typ := which (tag z) ((marks z 0).mpr az.symm) ((marks z 2).mpr bz.symm)
+    have yes (X : Finset V) (hm : z∈X) : 0<f X 5 := card_pos.mpr ⟨z,mem_filter.mpr ⟨hm,typ⟩⟩
+    rcases mem_union.mp (join.symm ▸ inside) with hm|hm
+    · have pos := yes U hm; omega
+    · have pos := yes D hm; omega
+  have high := of_decide_eq_true (show decide ((gap=true → 0<f U 5+f D 5) → 2<fee m (f U) (f D)+fee m (f D) (f U)+d (mark 0)+d (mark 1)+d (mark 2)+d (mark 3))=true from impossible)
+  have payment := high occupied
   omega
+
+/-- The unmarked path bound applies without a saturation condition on its endpoints. -/
+theorem exclude (m : Template)
+    (markerEdges : m.graph (m.pin 0) (m.pin 3)=true ∧ m.graph (m.pin 1) (m.pin 2)=true ∧ m.graph (m.pin 1) (m.pin 3)=true)
+    (pinInj : Function.Injective m.pin)
+    (room_eq : ∀ i,(univ.filter (fun j => m.graph (m.pin i) j)).card+m.room i=8)
+    (roomBound : ∀ i,m.room i≤7)
+    (row_bound : ∀ (S : Finset (Fin 8)) (k : Fin 8),
+      (∀ i∈S,∀ j∈S,m.graph i j=false) → (∀ i,SquareCut.bits k i=true ↔ m.pin i∈S) → S.card≤m.width k)
+    (scan : ∀ i j : Fin 6,audit m (i.val+1) (j.val+1)=true)
+    (sat : Maximal (fun H : SimpleGraph V => H.CliqueFree 3) G)
+    (order : Fintype.card V=22) (mass : G.edgeFinset.card=86) (cap : ∀ x,G.degree x≤8)
+    {u v : V} (uv : G.Adj u v) (du : G.degree u=7) (dv : G.degree v=7) :
+    let F := (G.neighborFinset u∪G.neighborFinset v)ᶜ
+    (G.induce (F:Set V)).edgeFinset.card=11 →
+    ¬∃ e : Fin 8 ≃ ↥F,∀ i j,G.Adj (e i).1 (e j).1 ↔ m.graph i j=true :=
+  excludeWith G false m (by simp) markerEdges pinInj room_eq roomBound row_bound scan sat order mass cap uv du dv
 
 end ElevenPathBounds
 end Erdos23AdjacentNine
