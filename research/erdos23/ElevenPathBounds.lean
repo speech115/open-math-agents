@@ -55,7 +55,7 @@ variable {V : Type*} [Fintype V] (G : SimpleGraph V)
 
 /-- Exclude any residual numberable by the template once its two six-row
 incidence counts are incompatible with the degree deficit. -/
-theorem excludeWith (gap : Bool) (m : Template)
+theorem excludeAtMostEleven (gap : Bool) (m : Template)
     (endpoints : gap=true → m.graph (m.pin 0) (m.pin 2)=false ∧
       ∀ j,¬(m.graph (m.pin 0) j=true ∧ m.graph (m.pin 2) j=true))
     (markerEdges : m.graph (m.pin 0) (m.pin 3)=true ∧ m.graph (m.pin 1) (m.pin 2)=true ∧ m.graph (m.pin 1) (m.pin 3)=true)
@@ -69,7 +69,7 @@ theorem excludeWith (gap : Bool) (m : Template)
     (order : Fintype.card V=22) (mass : G.edgeFinset.card=86) (cap : ∀ x,G.degree x≤8)
     {u v : V} (uv : G.Adj u v) (du : G.degree u=7) (dv : G.degree v=7) :
     let F := (G.neighborFinset u∪G.neighborFinset v)ᶜ
-    (G.induce (F:Set V)).edgeFinset.card=11 →
+    (G.induce (F:Set V)).edgeFinset.card≤11 →
     ¬∃ e : Fin 8 ≃ ↥F,∀ i j,G.Adj (e i).1 (e j).1 ↔ m.graph i j=true := by
   classical
   intro F size ⟨e,adj⟩
@@ -178,7 +178,6 @@ theorem excludeWith (gap : Bool) (m : Template)
   have wideSide (X : Finset V) (xm : X∈({U,D}:Finset (Finset V))) : wide m (f X)=true := by
     have big := (TwelveResidual.adjacent_sevens_wide_rows_86 G sat order mass cap uv du dv X xm).1
     change 31≤(G.induce (F:Set V)).edgeFinset.card+∑ z∈X,(J z).card at big
-    rw [size] at big
     have larger := sum_le_sum (fun z (_ : z∈X) => bound z)
     apply decide_eq_true
     rw [SquareCut.dot_eq,SquareCut.sum_types]
@@ -252,6 +251,26 @@ theorem excludeWith (gap : Bool) (m : Template)
   have high := of_decide_eq_true (show decide ((gap=true → 0<f U 5+f D 5) → 2<fee m (f U) (f D)+fee m (f D) (f U)+d (mark 0)+d (mark 1)+d (mark 2)+d (mark 3))=true from impossible)
   have payment := high occupied
   omega
+
+/-- Specialization of the path census at exactly eleven residual edges. -/
+theorem excludeWith (gap : Bool) (m : Template)
+    (endpoints : gap=true → m.graph (m.pin 0) (m.pin 2)=false ∧
+      ∀ j,¬(m.graph (m.pin 0) j=true ∧ m.graph (m.pin 2) j=true))
+    (markerEdges : m.graph (m.pin 0) (m.pin 3)=true ∧ m.graph (m.pin 1) (m.pin 2)=true ∧ m.graph (m.pin 1) (m.pin 3)=true)
+    (pinInj : Function.Injective m.pin)
+    (room_eq : ∀ i,(univ.filter (fun j => m.graph (m.pin i) j)).card+m.room i=8)
+    (roomBound : ∀ i,m.room i≤7)
+    (row_bound : ∀ (S : Finset (Fin 8)) (k : Fin 8),
+      (∀ i∈S,∀ j∈S,m.graph i j=false) → (∀ i,SquareCut.bits k i=true ↔ m.pin i∈S) → S.card≤m.width k)
+    (scan : ∀ i j : Fin 6,auditWith gap m (i.val+1) (j.val+1)=true)
+    (sat : Maximal (fun H : SimpleGraph V => H.CliqueFree 3) G)
+    (order : Fintype.card V=22) (mass : G.edgeFinset.card=86) (cap : ∀ x,G.degree x≤8)
+    {u v : V} (uv : G.Adj u v) (du : G.degree u=7) (dv : G.degree v=7) :
+    let F := (G.neighborFinset u∪G.neighborFinset v)ᶜ
+    (G.induce (F:Set V)).edgeFinset.card=11 →
+    ¬∃ e : Fin 8 ≃ ↥F,∀ i j,G.Adj (e i).1 (e j).1 ↔ m.graph i j=true := by
+  intro F size
+  exact excludeAtMostEleven G gap m endpoints markerEdges pinInj room_eq roomBound row_bound scan sat order mass cap uv du dv size.le
 
 /-- The unmarked path bound applies without a saturation condition on its endpoints. -/
 theorem exclude (m : Template)
