@@ -109,109 +109,35 @@ private theorem sum_types (tag : V → Fin 6) (S : Finset V) (w : Fin 6 → ℕ)
       simp [counts]
     _ = _ := sum_fiberwise_of_maps_to (fun _ _ => mem_univ _) _
 
-/-- A residual on eight vertices cannot contain an isolated vertex and a
-complete three-by-four cross graph on the other seven. -/
-theorem adjacent_sevens_no_isolate_three_four_86 (sat : Maximal (fun H : SimpleGraph V => H.CliqueFree 3) G)
+-- A saturated common neighbor is forced for each of the missing pairs
+-- (z,p), (z,q). The six incidence types exhaust the two-unit degree deficit.
+private theorem exclude_markers (sat : Maximal (fun H : SimpleGraph V => H.CliqueFree 3) G)
     (order : Fintype.card V=22) (mass : G.edgeFinset.card=86) (cap : ∀ x,G.degree x≤8)
     {u v : V} (uv : G.Adj u v) (du : G.degree u=7) (dv : G.degree v=7) :
     let F := (G.neighborFinset u∪G.neighborFinset v)ᶜ
-    ∀ z∈F,(G.neighborFinset z∩F)=∅ →
-      ∀ P Q : Finset V,P∪Q=F.erase z → Disjoint P Q → P.card=3 → Q.card=4 →
-        ¬(∀ a∈P,∀ b∈Q,G.Adj a b) := by
+    ∀ z∈F,(G.neighborFinset z∩F)=∅ → ∀ p∈F,∀ q∈F,p≠z → q≠z → G.Adj p q →
+      (mask G F p).card=4 → (mask G F q).card=3 →
+      (∀ x,(mask G F x).card≤width (kind (decide (G.Adj x p)) (decide (G.Adj x q))
+        (decide (G.Adj x z)))) → False := by
   classical
-  intro F z zf isolated P Q cover dis pc qc cross
+  intro F z zf isolated p pf q qf pz qz pq dp dq bound
   let U := (G.neighborFinset u).erase v
   let D := (G.neighborFinset v).erase u
   let C := (G.neighborFinset u∪G.neighborFinset v)\{u,v}
   let K := ({u,v}:Finset V)ᶜ
   let d (x : V) := 8-G.degree x
   let J := mask G F
-  obtain ⟨p,pm⟩ := card_pos.mp (show 0<P.card by omega)
-  obtain ⟨q,qm⟩ := card_pos.mp (show 0<Q.card by omega)
-  have pf' : p∈F.erase z := cover ▸ mem_union_left Q pm
-  have qf' : q∈F.erase z := cover ▸ mem_union_right P qm
-  have pf := (mem_erase.mp pf').2
-  have qf := (mem_erase.mp qf').2
-  have pz := (mem_erase.mp pf').1
-  have qz := (mem_erase.mp qf').1
-  have pq := cross p pm q qm
   have tri {a b c : V} (ab : G.Adj a b) (ac : G.Adj a c) : ¬G.Adj b c :=
     neighbor_independent G sat.prop a b c ((G.mem_neighborFinset _ _).mpr ab) ((G.mem_neighborFinset _ _).mpr ac)
   have iz (x) (xf : x∈F) : ¬G.Adj z x := fun h => by
     have m : x∈G.neighborFinset z∩F := mem_inter.mpr ⟨(G.mem_neighborFinset _ _).mpr h,xf⟩
     rw [isolated] at m; exact Finset.notMem_empty _ m
-  have cores (x) (xf : x∈F) (xz : x≠z) : x∈P ∨ x∈Q := mem_union.mp (cover.symm ▸ mem_erase.mpr ⟨xz,xf⟩)
-  have exactP : J p=Q := by
-    ext x
-    constructor
-    · intro xm
-      have px := (G.mem_neighborFinset _ _).mp (mem_inter.mp xm).1
-      have xz : x≠z := fun e => iz p pf (e ▸ px.symm)
-      exact (cores x (mem_inter.mp xm).2 xz).resolve_left (fun h => tri pq.symm (cross x h q qm).symm px)
-    · intro h
-      exact mem_inter.mpr ⟨(G.mem_neighborFinset _ _).mpr (cross p pm x h),
-        (mem_erase.mp (cover ▸ mem_union_right P h)).2⟩
-  have exactQ : J q=P := by
-    ext x
-    constructor
-    · intro xm
-      have qx := (G.mem_neighborFinset _ _).mp (mem_inter.mp xm).1
-      have xz : x≠z := fun e => iz q qf (e ▸ qx.symm)
-      exact (cores x (mem_inter.mp xm).2 xz).resolve_right (fun h => tri pq (cross p pm x h) qx)
-    · intro h
-      exact mem_inter.mpr ⟨(G.mem_neighborFinset _ _).mpr (cross x h q qm).symm,
-        (mem_erase.mp (cover ▸ mem_union_left Q h)).2⟩
   let pin : Fin 3 → V := ![p,q,z]
   let tag (x : V) := kind (decide (G.Adj x p)) (decide (G.Adj x q)) (decide (G.Adj x z))
   have marks (x) (i : Fin 3) : bits (tag x) i=true ↔ G.Adj x (pin i) := by
     have non := fun (hp : G.Adj x p) (hq : G.Adj x q) => tri hp hq pq
     fin_cases i <;> by_cases hp : G.Adj x p <;> by_cases hq : G.Adj x q <;> by_cases hz : G.Adj x z <;>
       first | exact False.elim (non hp hq) | simp [tag,kind,bits,pin,hp,hq,hz]
-  have bound (x : V) : (J x).card≤width (tag x) := by
-    let P' := P.erase p
-    let Q' := Q.erase q
-    have pc' : P'.card=2 := by rw [card_erase_of_mem pm,pc]
-    have qc' : Q'.card=3 := by rw [card_erase_of_mem qm,qc]
-    let T := (J x).erase z
-    have sides : T⊆P ∨ T⊆Q := by
-      by_cases s : T⊆P
-      · exact Or.inl s
-      · obtain ⟨b,bt,bn⟩ := not_subset.mp s
-        have mb := mem_erase.mp bt
-        have bq := (cores b (mem_inter.mp mb.2).2 mb.1).resolve_left bn
-        right
-        intro a at'
-        have ma := mem_erase.mp at'
-        exact (cores a (mem_inter.mp ma.2).2 ma.1).resolve_left (fun ap =>
-          tri ((G.mem_neighborFinset _ _).mp (mem_inter.mp ma.2).1)
-            ((G.mem_neighborFinset _ _).mp (mem_inter.mp mb.2).1) (cross a ap b bq))
-    have ex (t : V) (tF : t∈F) : t∈J x ↔ G.Adj x t := by simp [J,mask,tF]
-    have erase {a : V} (aF : a∈F) (az : a≠z) : a∈T ↔ G.Adj x a := by simp [T,az,ex a aF]
-    have countP (xp : G.Adj x p) : T.card≤3 := by
-      have s := sides.resolve_right (fun h => Finset.disjoint_left.mp dis pm (h ((erase pf pz).mpr xp)))
-      exact (card_le_card s).trans_eq pc
-    have countQ (xq : G.Adj x q) : T.card≤4 := by
-      have s := sides.resolve_left (fun h => Finset.disjoint_left.mp dis (h ((erase qf qz).mpr xq)) qm)
-      exact (card_le_card s).trans_eq qc
-    have neither (xp : ¬G.Adj x p) (xq : ¬G.Adj x q) : T.card≤3 := by
-      rcases sides with s|s
-      · have h : T⊆P' := fun i im => mem_erase.mpr ⟨fun e => xp ((erase pf pz).mp (e ▸ im)),s im⟩
-        have := card_le_card h; omega
-      · have h : T⊆Q' := fun i im => mem_erase.mpr ⟨fun e => xq ((erase qf qz).mp (e ▸ im)),s im⟩
-        exact (card_le_card h).trans_eq qc'
-    have diff : (J x).card=T.card+(if G.Adj x z then 1 else 0) := by
-      by_cases h : G.Adj x z
-      · have m := (ex z zf).mpr h
-        simpa [T,h] using (card_erase_add_one m).symm
-      · simp [T,h,erase_eq_of_notMem (fun m => h ((ex z zf).mp m))]
-    by_cases hp : G.Adj x p
-    · have lim := countP hp
-      by_cases hz : G.Adj x z <;> simp [tag,kind,width,hp,hz,diff] <;> omega
-    · by_cases hq : G.Adj x q
-      · have lim := countQ hq
-        by_cases hz : G.Adj x z <;> simp [tag,kind,width,hp,hq,hz,diff] <;> omega
-      · have lim := neither hp hq
-        by_cases hz : G.Adj x z <;> simp [tag,kind,width,hp,hq,hz,diff] <;> omega
   obtain ⟨join,sep,uc,dc,_,_⟩ := root_sides G sat.prop uv du dv
   change U∪D=C at join
   change Disjoint U D at sep
@@ -229,11 +155,11 @@ theorem adjacent_sevens_no_isolate_three_four_86 (sat : Maximal (fun H : SimpleG
     rw [←join,mask_add G _ U D sep] at h
     fin_cases i
     · change (mask G U p).card+(mask G D p).card+((J p).card+d p)=8 at h
-      rw [exactP,qc] at h
+      rw [dp] at h
       change (mask G U p).card+(mask G D p).card+d p=4
       omega
     · change (mask G U q).card+(mask G D q).card+((J q).card+d q)=8 at h
-      rw [exactQ,pc] at h
+      rw [dq] at h
       change (mask G U q).card+(mask G D q).card+d q=5
       omega
     · change (mask G U z).card+(mask G D z).card+((G.neighborFinset z∩F).card+d z)=8 at h
@@ -279,6 +205,7 @@ theorem adjacent_sevens_no_isolate_three_four_86 (sat : Maximal (fun H : SimpleG
     have small := card_le_card subset
     have h := row x xm
     have w := bound x
+    change (J x).card≤width (tag x) at w
     rw [same]
     omega
   obtain ⟨ur,dr⟩ := TwelveResidual.central_pairs G sat cap uv du dv
@@ -335,6 +262,102 @@ theorem adjacent_sevens_no_isolate_three_four_86 (sat : Maximal (fun H : SimpleG
   have bU : f U∈bucket (i.val+1) (j.val+1) := List.mem_filter.mpr ⟨eU,decide_eq_true (by dsimp [i,j]; omega)⟩
   have no := List.all_eq_true.mp (List.all_eq_true.mp (scan i j) _ bU) _ eD
   simp [feasible] at no
+
+/-- A residual on eight vertices cannot contain an isolated vertex and a
+complete three-by-four cross graph on the other seven. -/
+theorem adjacent_sevens_no_isolate_three_four_86 (sat : Maximal (fun H : SimpleGraph V => H.CliqueFree 3) G)
+    (order : Fintype.card V=22) (mass : G.edgeFinset.card=86) (cap : ∀ x,G.degree x≤8)
+    {u v : V} (uv : G.Adj u v) (du : G.degree u=7) (dv : G.degree v=7) :
+    let F := (G.neighborFinset u∪G.neighborFinset v)ᶜ
+    ∀ z∈F,(G.neighborFinset z∩F)=∅ →
+      ∀ P Q : Finset V,P∪Q=F.erase z → Disjoint P Q → P.card=3 → Q.card=4 →
+        ¬(∀ a∈P,∀ b∈Q,G.Adj a b) := by
+  classical
+  intro F z zf isolated P Q cover dis pc qc cross
+  let J := mask G F
+  obtain ⟨p,pm⟩ := card_pos.mp (show 0<P.card by omega)
+  obtain ⟨q,qm⟩ := card_pos.mp (show 0<Q.card by omega)
+  have pf' : p∈F.erase z := cover ▸ mem_union_left Q pm
+  have qf' : q∈F.erase z := cover ▸ mem_union_right P qm
+  have pf := (mem_erase.mp pf').2
+  have qf := (mem_erase.mp qf').2
+  have pz := (mem_erase.mp pf').1
+  have qz := (mem_erase.mp qf').1
+  have pq := cross p pm q qm
+  have tri {a b c : V} (ab : G.Adj a b) (ac : G.Adj a c) : ¬G.Adj b c :=
+    neighbor_independent G sat.prop a b c ((G.mem_neighborFinset _ _).mpr ab) ((G.mem_neighborFinset _ _).mpr ac)
+  have iz (x) (xf : x∈F) : ¬G.Adj z x := fun h => by
+    have m : x∈G.neighborFinset z∩F := mem_inter.mpr ⟨(G.mem_neighborFinset _ _).mpr h,xf⟩
+    rw [isolated] at m; exact Finset.notMem_empty _ m
+  have cores (x) (xf : x∈F) (xz : x≠z) : x∈P ∨ x∈Q := mem_union.mp (cover.symm ▸ mem_erase.mpr ⟨xz,xf⟩)
+  have exactP : J p=Q := by
+    ext x
+    constructor
+    · intro xm
+      have px := (G.mem_neighborFinset _ _).mp (mem_inter.mp xm).1
+      have xz : x≠z := fun e => iz p pf (e ▸ px.symm)
+      exact (cores x (mem_inter.mp xm).2 xz).resolve_left (fun h => tri pq.symm (cross x h q qm).symm px)
+    · intro h
+      exact mem_inter.mpr ⟨(G.mem_neighborFinset _ _).mpr (cross p pm x h),
+        (mem_erase.mp (cover ▸ mem_union_right P h)).2⟩
+  have exactQ : J q=P := by
+    ext x
+    constructor
+    · intro xm
+      have qx := (G.mem_neighborFinset _ _).mp (mem_inter.mp xm).1
+      have xz : x≠z := fun e => iz q qf (e ▸ qx.symm)
+      exact (cores x (mem_inter.mp xm).2 xz).resolve_right (fun h => tri pq (cross p pm x h) qx)
+    · intro h
+      exact mem_inter.mpr ⟨(G.mem_neighborFinset _ _).mpr (cross x h q qm).symm,
+        (mem_erase.mp (cover ▸ mem_union_left Q h)).2⟩
+  let tag (x : V) := kind (decide (G.Adj x p)) (decide (G.Adj x q)) (decide (G.Adj x z))
+  have bound (x : V) : (J x).card≤width (tag x) := by
+    let P' := P.erase p
+    let Q' := Q.erase q
+    have pc' : P'.card=2 := by rw [card_erase_of_mem pm,pc]
+    have qc' : Q'.card=3 := by rw [card_erase_of_mem qm,qc]
+    let T := (J x).erase z
+    have sides : T⊆P ∨ T⊆Q := by
+      by_cases s : T⊆P
+      · exact Or.inl s
+      · obtain ⟨b,bt,bn⟩ := not_subset.mp s
+        have mb := mem_erase.mp bt
+        have bq := (cores b (mem_inter.mp mb.2).2 mb.1).resolve_left bn
+        right
+        intro a at'
+        have ma := mem_erase.mp at'
+        exact (cores a (mem_inter.mp ma.2).2 ma.1).resolve_left (fun ap =>
+          tri ((G.mem_neighborFinset _ _).mp (mem_inter.mp ma.2).1)
+            ((G.mem_neighborFinset _ _).mp (mem_inter.mp mb.2).1) (cross a ap b bq))
+    have ex (t : V) (tF : t∈F) : t∈J x ↔ G.Adj x t := by simp [J,mask,tF]
+    have erase {a : V} (aF : a∈F) (az : a≠z) : a∈T ↔ G.Adj x a := by simp [T,az,ex a aF]
+    have countP (xp : G.Adj x p) : T.card≤3 := by
+      have s := sides.resolve_right (fun h => Finset.disjoint_left.mp dis pm (h ((erase pf pz).mpr xp)))
+      exact (card_le_card s).trans_eq pc
+    have countQ (xq : G.Adj x q) : T.card≤4 := by
+      have s := sides.resolve_left (fun h => Finset.disjoint_left.mp dis (h ((erase qf qz).mpr xq)) qm)
+      exact (card_le_card s).trans_eq qc
+    have neither (xp : ¬G.Adj x p) (xq : ¬G.Adj x q) : T.card≤3 := by
+      rcases sides with s|s
+      · have h : T⊆P' := fun i im => mem_erase.mpr ⟨fun e => xp ((erase pf pz).mp (e ▸ im)),s im⟩
+        have := card_le_card h; omega
+      · have h : T⊆Q' := fun i im => mem_erase.mpr ⟨fun e => xq ((erase qf qz).mp (e ▸ im)),s im⟩
+        exact (card_le_card h).trans_eq qc'
+    have diff : (J x).card=T.card+(if G.Adj x z then 1 else 0) := by
+      by_cases h : G.Adj x z
+      · have m := (ex z zf).mpr h
+        simpa [T,h] using (card_erase_add_one m).symm
+      · simp [T,h,erase_eq_of_notMem (fun m => h ((ex z zf).mp m))]
+    by_cases hp : G.Adj x p
+    · have lim := countP hp
+      by_cases hz : G.Adj x z <;> simp [tag,kind,width,hp,hz,diff] <;> omega
+    · by_cases hq : G.Adj x q
+      · have lim := countQ hq
+        by_cases hz : G.Adj x z <;> simp [tag,kind,width,hp,hq,hz,diff] <;> omega
+      · have lim := neither hp hq
+        by_cases hz : G.Adj x z <;> simp [tag,kind,width,hp,hq,hz,diff] <;> omega
+  exact exclude_markers G sat order mass cap uv du dv z zf isolated p pf q qf pz qz pq
+    ((congrArg card exactP).trans qc) ((congrArg card exactQ).trans pc) bound
 
 #print axioms adjacent_sevens_no_isolate_three_four_86
 
