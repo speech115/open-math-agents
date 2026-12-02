@@ -111,14 +111,27 @@ private theorem sum_types (tag : V → Fin 6) (S : Finset V) (w : Fin 6 → ℕ)
 
 -- A saturated common neighbor is forced for each of the missing pairs
 -- (z,p), (z,q). The six incidence types exhaust the two-unit degree deficit.
-private theorem exclude_markers (sat : Maximal (fun H : SimpleGraph V => H.CliqueFree 3) G)
+private def cost (W a b : Count) := ∑ i,a i*(holes b i+1-W i)
+
+private def sideOK (r s : ℕ) (a : Count) :=
+  0<weight a 0 ∧ weight a 0<r ∧ 0<weight a 1 ∧ weight a 1<s ∧ 0<weight a 2
+
+private def fits (r s : ℕ) (charge : Count → Count → ℕ) (a b : Count) :=
+  let p := weight a 0+weight b 0
+  let q := weight a 1+weight b 1
+  let z := weight a 2+weight b 2
+  p≤r ∧ q≤s ∧ z≤8 ∧ r-p+(s-q)+(8-z)≤2 ∧
+    0<a 4+b 4 ∧ 0<a 5+b 5 ∧ r-p+(s-q)+(8-z)+charge a b+charge b a≤2
+
+private theorem marker_profile (r s : ℕ) (W : Count) (sat : Maximal (fun H : SimpleGraph V => H.CliqueFree 3) G)
     (order : Fintype.card V=22) (mass : G.edgeFinset.card=86) (cap : ∀ x,G.degree x≤8)
     {u v : V} (uv : G.Adj u v) (du : G.degree u=7) (dv : G.degree v=7) :
     let F := (G.neighborFinset u∪G.neighborFinset v)ᶜ
     ∀ z∈F,(G.neighborFinset z∩F)=∅ → ∀ p∈F,∀ q∈F,p≠z → q≠z → G.Adj p q →
-      (mask G F p).card=4 → (mask G F q).card=3 →
-      (∀ x,(mask G F x).card≤width (kind (decide (G.Adj x p)) (decide (G.Adj x q))
-        (decide (G.Adj x z)))) → False := by
+      (mask G F p).card+r=8 → (mask G F q).card+s=8 →
+      (∀ x,(mask G F x).card≤W (kind (decide (G.Adj x p)) (decide (G.Adj x q))
+        (decide (G.Adj x z)))) → ∃ a∈List.Nat.antidiagonalTuple 6 6, ∃ b∈List.Nat.antidiagonalTuple 6 6,
+        sideOK r s a ∧ sideOK r s b ∧ fits r s (cost W) a b := by
   classical
   intro F z zf isolated p pf q qf pz qz pq dp dq bound
   let U := (G.neighborFinset u).erase v
@@ -147,7 +160,7 @@ private theorem exclude_markers (sat : Maximal (fun H : SimpleGraph V => H.Cliqu
     rw [weight_sum,sum_types]
     rw [show mask G X (pin i)=X.filter (fun x => G.Adj x (pin i)) by ext x; simp [mask,G.adj_comm,and_comm],card_filter]
     exact sum_congr rfl (fun x _ => if_congr (marks x i) rfl rfl)
-  let room : Fin 3 → ℕ := ![4,5,8]
+  let room : Fin 3 → ℕ := ![r,s,8]
   have vol (i : Fin 3) : weight (f U) i+weight (f D) i+d (pin i)=room i := by
     rw [wt,wt]
     have h := (residual_edge_frame G sat.prop order cap uv du dv).2.2.2.1 _ (inF i)
@@ -155,12 +168,12 @@ private theorem exclude_markers (sat : Maximal (fun H : SimpleGraph V => H.Cliqu
     rw [←join,mask_add G _ U D sep] at h
     fin_cases i
     · change (mask G U p).card+(mask G D p).card+((J p).card+d p)=8 at h
-      rw [dp] at h
-      change (mask G U p).card+(mask G D p).card+d p=4
+      change (J p).card+r=8 at dp
+      change (mask G U p).card+(mask G D p).card+d p=r
       omega
     · change (mask G U q).card+(mask G D q).card+((J q).card+d q)=8 at h
-      rw [dq] at h
-      change (mask G U q).card+(mask G D q).card+d q=5
+      change (J q).card+s=8 at dq
+      change (mask G U q).card+(mask G D q).card+d q=s
       omega
     · change (mask G U z).card+(mask G D z).card+((G.neighborFinset z∩F).card+d z)=8 at h
       change (mask G U z).card+(mask G D z).card+d z=8
@@ -176,23 +189,18 @@ private theorem exclude_markers (sat : Maximal (fun H : SimpleGraph V => H.Cliqu
   have hp := vol 0
   have hq := vol 1
   have hz := vol 2
-  change weight (f U) 0+weight (f D) 0+d p=4 at hp
-  change weight (f U) 1+weight (f D) 1+d q=5 at hq
+  change weight (f U) 0+weight (f D) 0+d p=r at hp
+  change weight (f U) 1+weight (f D) 1+d q=s at hq
   change weight (f U) 2+weight (f D) 2+d z=8 at hz
   have posP := hit 0
   have posQ := hit 1
   have posZ := hit 2
-  have eligible (X : Finset V) (six : X.card=6) (ok : goodSide (f X)=true) : f X∈profiles := by
-    apply List.mem_filter.mpr
-    refine ⟨List.Nat.mem_antidiagonalTuple.mpr ?_,ok⟩
+  have member (X : Finset V) (six : X.card=6) : f X∈List.Nat.antidiagonalTuple 6 6 := by
+    apply List.Nat.mem_antidiagonalTuple.mpr
     simpa [f,six] using sum_types tag X (fun _ => 1)
-  have eU := eligible U uc (decide_eq_true (show 0<weight (f U) 0 ∧ _ from
-    ⟨posP.1,by omega,posQ.1,by omega,posZ.1⟩))
-  have eD := eligible D dc (decide_eq_true (show 0<weight (f D) 0 ∧ _ from
-    ⟨posP.2,by omega,posQ.2,by omega,posZ.2⟩))
   have fees (L R : Finset V) (row : ∀ x∈L,(R\G.neighborFinset x).card+1=(J x).card+d x) :
-      fee (f L) (f R)≤∑ x∈L,d x := by
-    rw [fee_sum,sum_types]
+      cost W (f L) (f R)≤∑ x∈L,d x := by
+    rw [cost,sum_types]
     apply sum_le_sum
     intro x xm
     have same : holes (f R) (tag x)=(R.filter (fun y => coll (tag x) (tag y))).card := by
@@ -205,7 +213,7 @@ private theorem exclude_markers (sat : Maximal (fun H : SimpleGraph V => H.Cliqu
     have small := card_le_card subset
     have h := row x xm
     have w := bound x
-    change (J x).card≤width (tag x) at w
+    change (J x).card≤W (tag x) at w
     rw [same]
     omega
   obtain ⟨ur,dr⟩ := TwelveResidual.central_pairs G sat cap uv du dv
@@ -254,23 +262,48 @@ private theorem exclude_markers (sat : Maximal (fun H : SimpleGraph V => H.Cliqu
     sum_insert (by simp [pq.ne,pz]),sum_pair qz] at total
   have budget := FullCycle.nonroot_budget G order mass cap uv du dv K disjoint_compl_right
   change (∑ x∈K,d x)≤2 at budget
-  have feasible : possible (f U) (f D)=true := by
-    unfold possible
-    exact decide_eq_true ⟨by omega,by omega,by omega,by omega,pBoth,qBoth,by omega⟩
-  let i : Fin 3 := ⟨weight (f U) 0-1,by omega⟩
-  let j : Fin 4 := ⟨weight (f U) 1-1,by omega⟩
-  have bU : f U∈bucket (i.val+1) (j.val+1) := List.mem_filter.mpr ⟨eU,decide_eq_true (by dsimp [i,j]; omega)⟩
-  have no := List.all_eq_true.mp (List.all_eq_true.mp (scan i j) _ bU) _ eD
+  refine ⟨f U,member U uc,f D,member D dc,⟨posP.1,by omega,posQ.1,by omega,posZ.1⟩,
+    ⟨posP.2,by omega,posQ.2,by omega,posZ.2⟩,?_⟩
+  exact ⟨by omega,by omega,by omega,by omega,pBoth,qBoth,by omega⟩
+
+private theorem no_three_four (a : Count) (am : a∈List.Nat.antidiagonalTuple 6 6)
+    (b : Count) (bm : b∈List.Nat.antidiagonalTuple 6 6)
+    (ha : sideOK 4 5 a) (hb : sideOK 4 5 b) (ok : fits 4 5 (cost width) a b) : False := by
+  have eq : cost width=fee := by funext x y; exact (fee_sum x y).symm
+  rw [eq] at ok
+  have feasible : possible a b=true := decide_eq_true ok
+  have eA : a∈profiles := List.mem_filter.mpr ⟨am,decide_eq_true ha⟩
+  have eB : b∈profiles := List.mem_filter.mpr ⟨bm,decide_eq_true hb⟩
+  unfold sideOK at ha
+  let i : Fin 3 := ⟨weight a 0-1,by omega⟩
+  let j : Fin 4 := ⟨weight a 1-1,by omega⟩
+  have hit : a∈bucket (i.val+1) (j.val+1) := List.mem_filter.mpr ⟨eA,decide_eq_true (by dsimp [i,j]; omega)⟩
+  have no := List.all_eq_true.mp (List.all_eq_true.mp (scan i j) _ hit) _ eB
   simp [feasible] at no
 
-/-- A residual on eight vertices cannot contain an isolated vertex and a
-complete three-by-four cross graph on the other seven. -/
-theorem adjacent_sevens_no_isolate_three_four_86 (sat : Maximal (fun H : SimpleGraph V => H.CliqueFree 3) G)
+private theorem exclude_markers (sat : Maximal (fun H : SimpleGraph V => H.CliqueFree 3) G)
+    (order : Fintype.card V=22) (mass : G.edgeFinset.card=86) (cap : ∀ x,G.degree x≤8)
+    {u v : V} (uv : G.Adj u v) (du : G.degree u=7) (dv : G.degree v=7) :
+    let F := (G.neighborFinset u∪G.neighborFinset v)ᶜ
+    ∀ z∈F,(G.neighborFinset z∩F)=∅ → ∀ p∈F,∀ q∈F,p≠z → q≠z → G.Adj p q →
+      (mask G F p).card=4 → (mask G F q).card=3 →
+      (∀ x,(mask G F x).card≤width (kind (decide (G.Adj x p)) (decide (G.Adj x q))
+        (decide (G.Adj x z)))) → False := by
+  intro F z zf iz p pf q qf pz qz pq dp dq bound
+  obtain ⟨a,am,b,bm,ha,hb,ok⟩ := marker_profile G 4 5 width sat order mass cap uv du dv
+    z zf iz p pf q qf pz qz pq (by change (mask G F p).card+4=8; omega) (by change (mask G F q).card+5=8; omega) bound
+  exact no_three_four a am b bm ha hb ok
+
+private def coreWidth (m n : ℕ) : Count := ![n-1,m,n,n,m+1,n+1]
+
+private theorem exclude_isolated_biclique (m n : ℕ) (hm : 0<m) (hn : 0<n) (le : m≤n)
+    (reject : ∀ a∈List.Nat.antidiagonalTuple 6 6, ∀ b∈List.Nat.antidiagonalTuple 6 6,
+      sideOK (8-n) (8-m) a → sideOK (8-n) (8-m) b → ¬fits (8-n) (8-m) (cost (coreWidth m n)) a b) (sat : Maximal (fun H : SimpleGraph V => H.CliqueFree 3) G)
     (order : Fintype.card V=22) (mass : G.edgeFinset.card=86) (cap : ∀ x,G.degree x≤8)
     {u v : V} (uv : G.Adj u v) (du : G.degree u=7) (dv : G.degree v=7) :
     let F := (G.neighborFinset u∪G.neighborFinset v)ᶜ
     ∀ z∈F,(G.neighborFinset z∩F)=∅ →
-      ∀ P Q : Finset V,P∪Q=F.erase z → Disjoint P Q → P.card=3 → Q.card=4 →
+      ∀ P Q : Finset V,P∪Q=F.erase z → Disjoint P Q → P.card=m → Q.card=n →
         ¬(∀ a∈P,∀ b∈Q,G.Adj a b) := by
   classical
   intro F z zf isolated P Q cover dis pc qc cross
@@ -311,11 +344,11 @@ theorem adjacent_sevens_no_isolate_three_four_86 (sat : Maximal (fun H : SimpleG
       exact mem_inter.mpr ⟨(G.mem_neighborFinset _ _).mpr (cross x h q qm).symm,
         (mem_erase.mp (cover ▸ mem_union_left Q h)).2⟩
   let tag (x : V) := kind (decide (G.Adj x p)) (decide (G.Adj x q)) (decide (G.Adj x z))
-  have bound (x : V) : (J x).card≤width (tag x) := by
+  have bound (x : V) : (J x).card≤coreWidth m n (tag x) := by
     let P' := P.erase p
     let Q' := Q.erase q
-    have pc' : P'.card=2 := by rw [card_erase_of_mem pm,pc]
-    have qc' : Q'.card=3 := by rw [card_erase_of_mem qm,qc]
+    have pc' : P'.card=m-1 := by rw [card_erase_of_mem pm,pc]
+    have qc' : Q'.card=n-1 := by rw [card_erase_of_mem qm,qc]
     let T := (J x).erase z
     have sides : T⊆P ∨ T⊆Q := by
       by_cases s : T⊆P
@@ -331,13 +364,13 @@ theorem adjacent_sevens_no_isolate_three_four_86 (sat : Maximal (fun H : SimpleG
             ((G.mem_neighborFinset _ _).mp (mem_inter.mp mb.2).1) (cross a ap b bq))
     have ex (t : V) (tF : t∈F) : t∈J x ↔ G.Adj x t := by simp [J,mask,tF]
     have erase {a : V} (aF : a∈F) (az : a≠z) : a∈T ↔ G.Adj x a := by simp [T,az,ex a aF]
-    have countP (xp : G.Adj x p) : T.card≤3 := by
+    have countP (xp : G.Adj x p) : T.card≤m := by
       have s := sides.resolve_right (fun h => Finset.disjoint_left.mp dis pm (h ((erase pf pz).mpr xp)))
       exact (card_le_card s).trans_eq pc
-    have countQ (xq : G.Adj x q) : T.card≤4 := by
+    have countQ (xq : G.Adj x q) : T.card≤n := by
       have s := sides.resolve_left (fun h => Finset.disjoint_left.mp dis (h ((erase qf qz).mpr xq)) qm)
       exact (card_le_card s).trans_eq qc
-    have neither (xp : ¬G.Adj x p) (xq : ¬G.Adj x q) : T.card≤3 := by
+    have neither (xp : ¬G.Adj x p) (xq : ¬G.Adj x q) : T.card≤n-1 := by
       rcases sides with s|s
       · have h : T⊆P' := fun i im => mem_erase.mpr ⟨fun e => xp ((erase pf pz).mp (e ▸ im)),s im⟩
         have := card_le_card h; omega
@@ -350,14 +383,33 @@ theorem adjacent_sevens_no_isolate_three_four_86 (sat : Maximal (fun H : SimpleG
       · simp [T,h,erase_eq_of_notMem (fun m => h ((ex z zf).mp m))]
     by_cases hp : G.Adj x p
     · have lim := countP hp
-      by_cases hz : G.Adj x z <;> simp [tag,kind,width,hp,hz,diff] <;> omega
+      by_cases hz : G.Adj x z <;> simp [tag,kind,coreWidth,hp,hz,diff] <;> omega
     · by_cases hq : G.Adj x q
       · have lim := countQ hq
-        by_cases hz : G.Adj x z <;> simp [tag,kind,width,hp,hq,hz,diff] <;> omega
+        by_cases hz : G.Adj x z <;> simp [tag,kind,coreWidth,hp,hq,hz,diff] <;> omega
       · have lim := neither hp hq
-        by_cases hz : G.Adj x z <;> simp [tag,kind,width,hp,hq,hz,diff] <;> omega
-  exact exclude_markers G sat order mass cap uv du dv z zf isolated p pf q qf pz qz pq
-    ((congrArg card exactP).trans qc) ((congrArg card exactQ).trans pc) bound
+        by_cases hz : G.Adj x z <;> simp [tag,kind,coreWidth,hp,hq,hz,diff] <;> omega
+  have dp := (congrArg card exactP).trans qc
+  have dq := (congrArg card exactQ).trans pc
+  have bounded (x : V) : (J x).card≤8 := (card_le_card inter_subset_left).trans ((G.card_neighborFinset_eq_degree x) ▸ cap x)
+  have lp := bounded p
+  have lq := bounded q
+  obtain ⟨a,am,b,bm,ha,hb,ok⟩ := marker_profile G (8-n) (8-m) (coreWidth m n) sat order mass cap uv du dv
+    z zf isolated p pf q qf pz qz pq (by change (J p).card+(8-n)=8; omega) (by change (J q).card+(8-m)=8; omega) bound
+  exact reject a am b bm ha hb ok
+
+/-- A residual on eight vertices cannot contain an isolated vertex and a
+complete three-by-four cross graph on the other seven. -/
+theorem adjacent_sevens_no_isolate_three_four_86 (sat : Maximal (fun H : SimpleGraph V => H.CliqueFree 3) G)
+    (order : Fintype.card V=22) (mass : G.edgeFinset.card=86) (cap : ∀ x,G.degree x≤8)
+    {u v : V} (uv : G.Adj u v) (du : G.degree u=7) (dv : G.degree v=7) :
+    let F := (G.neighborFinset u∪G.neighborFinset v)ᶜ
+    ∀ z∈F,(G.neighborFinset z∩F)=∅ →
+      ∀ P Q : Finset V,P∪Q=F.erase z → Disjoint P Q → P.card=3 → Q.card=4 →
+        ¬(∀ a∈P,∀ b∈Q,G.Adj a b) := by
+  apply exclude_isolated_biclique G 3 4 (by decide) (by decide) (by decide) _ sat order mass cap uv du dv
+  intro a am b bm ha hb ok
+  exact no_three_four a am b bm ha hb ok
 
 #print axioms adjacent_sevens_no_isolate_three_four_86
 
