@@ -14,11 +14,12 @@ variable {V : Type*} [Fintype V] (G : SimpleGraph V)
 private theorem volume (T : Finset V) : (∑ x∈T,(mask G T x).card)=2*edgesOn G T :=
   FiveHighParts.induced_volume G T
 
-/-- In a triangle-free ten-set with even internal degrees and an odd number of
-edges, a vertex of degree at least six forces at most thirteen edges. -/
-theorem ten_large_degree (tri : G.CliqueFree 3) (B : Finset V) (bc : B.card=10)
+/-- In an even-degree induced subgraph with odd edge count, a vertex
+missing at most four vertices (including itself) bounds the edge count. -/
+theorem near_full (tri : G.CliqueFree 3) (B : Finset V)
     (even : ∀ x∈B,2 ∣ (mask G B x).card) (odd : edgesOn G B%2=1)
-    (v : V) (vb : v∈B) (large : 6≤(mask G B v).card) : edgesOn G B≤13 := by
+    (v : V) (vb : v∈B) (near : B.card≤(mask G B v).card+4) :
+    (mask G B v).card+3≤B.card ∧ edgesOn G B≤2*(mask G B v).card+1 := by
   classical
   let A := mask G B v
   let T := B\A
@@ -28,7 +29,7 @@ theorem ten_large_degree (tri : G.CliqueFree 3) (B : Finset V) (bc : B.card=10)
   have vt : v∈T := mem_sdiff.mpr ⟨vb,va⟩
   have tc := card_sdiff_of_subset ab
   change T.card=B.card-A.card at tc
-  change 6≤A.card at large
+  change B.card≤A.card+4 at near
   have ac := card_le_card ab
   have rc : R.card=T.card-1 := card_erase_of_mem vt
   have no (x) (xa : x∈A) : mask G A x=∅ := by
@@ -85,9 +86,7 @@ theorem ten_large_degree (tri : G.CliqueFree 3) (B : Finset V) (bc : B.card=10)
   have vz : v≠z.val := fun h => outside y (h ▸ adj.symm)
   have three := card_le_card (insert_subset vt (insert_subset y.property (singleton_subset_iff.mpr z.property)))
   rw [card_insert_of_notMem (by simp [vy,vz]),card_pair yz] at three
-  have ae : 2 ∣ A.card := even v vb
-  have six : A.card=6 := by omega
-  have four : T.card=4 := by omega
+  have four : T.card≤4 := by omega
   have two (x) (xm : x∈A) : (mask G T x).card≤2 := by
     have eq := mask_add G x A T dis
     rw [join,no x xm,card_empty,zero_add] at eq
@@ -102,7 +101,32 @@ theorem ten_large_degree (tri : G.CliqueFree 3) (B : Finset V) (bc : B.card=10)
     change 2 ∣ (mask G T x).card at parity
     omega
   have cross := sum_le_sum two
-  rw [sum_const,Nat.nsmul_eq_mul,six,internal_sum G A T] at cross
+  rw [sum_const,Nat.nsmul_eq_mul,internal_sum G A T] at cross
+  change A.card+3≤B.card ∧ _≤2*A.card+1
+  omega
+
+/-- In a triangle-free ten-set with even internal degrees and an odd number of
+edges, a vertex of degree at least six forces at most thirteen edges. -/
+theorem ten_large_degree (tri : G.CliqueFree 3) (B : Finset V) (bc : B.card=10)
+    (even : ∀ x∈B,2 ∣ (mask G B x).card) (odd : edgesOn G B%2=1)
+    (v : V) (vb : v∈B) (large : 6≤(mask G B v).card) : edgesOn G B≤13 := by
+  have p := even v vb
+  obtain ⟨lo,hi⟩ := near_full G tri B even odd v vb (by omega)
+  omega
+
+/-- Eight vertices with even internal degrees, odd size and no triangle
+span at most nine edges. -/
+theorem eight_even_odd (tri : G.CliqueFree 3) (B : Finset V) (bc : B.card=8)
+    (even : ∀ x∈B,2 ∣ (mask G B x).card) (odd : edgesOn G B%2=1) : edgesOn G B≤9 := by
+  by_cases big : ∃ v∈B,4≤(mask G B v).card
+  · obtain ⟨v,vb,lo⟩ := big
+    have p := even v vb
+    obtain ⟨bound,count⟩ := near_full G tri B even odd v vb (by omega)
+    omega
+  push Not at big
+  have sum := sum_le_sum fun x (xm : x∈B) => show (mask G B x).card≤2 by
+    have := big x xm; have := even x xm; omega
+  rw [volume,sum_const,Nat.nsmul_eq_mul,bc] at sum
   omega
 
 /-- A triangle-free ten-set with even internal degrees and odd edge count has
@@ -258,6 +282,8 @@ theorem except_thirteen_seventeen_cut (sat : Maximal (fun H : SimpleGraph V => H
   · exact other.1 h.2
   · exact other.2 h.2
 
+#print axioms near_full
+#print axioms eight_even_odd
 #print axioms ten_large_degree
 #print axioms ten_even_odd
 #print axioms budgets
