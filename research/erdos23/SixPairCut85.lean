@@ -10,7 +10,7 @@ open private mask mask_add internal_sum neighbor_independent FiveHighParts.induc
 open private hits from ThreeSixCut85
 variable {V : Type*} [Fintype V] {G : SimpleGraph V} (K : Case G)
 include K in
-private theorem incidence_budget (F : SixPairKeys85.Frame G) : 2*(roots G).card+(singleHits G).card+2*edgesOn G (lows G)≤18 := by
+theorem incidence_budget (used : 2*(singleHits G).card≤(copies G).card) : 2*(roots G).card+(singleHits G).card+2*edgesOn G (lows G)≤18 := by
   classical
   let U := roots G
   let L := lows G
@@ -27,7 +27,7 @@ private theorem incidence_budget (F : SixPairKeys85.Frame G) : 2*(roots G).card+
   have need := sum_le_sum point
   rw [sum_const,Nat.nsmul_eq_mul,sum_add_distrib,sum_boole,Nat.cast_id] at need
   change U.card*2≤(∑ x∈U,d x)+(singleHits G).card at need
-  have used : 2*(singleHits G).card≤C.card := SixPairKeys85.double_copies K F
+  change 2*(singleHits G).card≤C.card at used
   have extra := sum_le_sum (s:=C) (fun v (m : v∈C) => show 1≤d v from card_pos.mpr (mem_filter.mp m).2)
   rw [sum_const,Nat.nsmul_eq_mul,mul_one] at extra
   have limit := sum_le_sum (s:=L) (fun v (m : v∈L) => show (mask G E v).card+(mask G L v).card≤6 by
@@ -49,7 +49,7 @@ private theorem no_single_hits (F : SixPairKeys85.Frame G) (seven : (roots G).ca
   obtain ⟨x,xm⟩ := nonempty_iff_ne_empty.mpr off
   have pos := card_pos.mpr (show (singleHits G).Nonempty from ⟨x,xm⟩)
   have two := SixPairKeys85.two_low_edges K F xm
-  have h := incidence_budget K F
+  have h := incidence_budget K (SixPairKeys85.double_copies K F)
   omega
 
 include K in
@@ -60,7 +60,7 @@ private theorem two_contacts (empty : singleHits G=∅) {x} (xm : x∈roots G) :
   omega
 
 include K in
-private theorem independent_parts (empty : singleHits G=∅) (seven : (roots G).card=7) :
+theorem independent_parts (empty : singleHits G=∅) (seven : 7≤(roots G).card) :
     G.IsIndepSet (roots G : Set V) ∧ G.IsIndepSet (lows G : Set V) := by
   let L := lows G
   let U := roots G
@@ -98,7 +98,8 @@ private theorem independent_parts (empty : singleHits G=∅) (seven : (roots G).
       have zn : z∈mask G L x := eq ▸ mem_insert_of_mem (mem_singleton_self _)
       exact neighbor_independent G K.sat.prop x a z (mem_inter.mp an).1 (mem_inter.mp zn).1 az
     have bound := card_le_card allU
-    rw [show U.card=7 from seven,G.card_neighborFinset_eq_degree,show G.degree b=6 from (mem_filter.mp bl).2] at bound
+    rw [G.card_neighborFinset_eq_degree,show G.degree b=6 from (mem_filter.mp bl).2] at bound
+    change 7≤U.card at seven
     omega
 
 /-- The 16-neighbourhood layout with six doubled rows always has a cut
@@ -122,7 +123,7 @@ theorem six_pairs_cut (sat : Maximal (fun H : SimpleGraph V => H.CliqueFree 3) G
     · rw [show edgesOn G B=13 from h.2]
     · rw [show edgesOn G B=17 from h.2]
   have F : SixPairKeys85.Frame G := ⟨sub,even⟩
-  obtain ⟨iu,il⟩ := independent_parts K (no_single_hits K F seven) seven
+  obtain ⟨iu,il⟩ := independent_parts K (no_single_hits K F seven) seven.ge
   have zero (T : Finset V) (ind : G.IsIndepSet (T : Set V)) : edgesOn G T=0 := by
     have vol := FiveHighParts.induced_volume G T
     have none (x) (xm : x∈T) : mask G T x=∅ := eq_empty_iff_forall_notMem.mpr fun y ym =>
@@ -157,6 +158,8 @@ theorem remaining_layout (K : Case G) (sixteen : (univ.image (N G)).card=16) :
   obtain ⟨sub,sizes,either⟩ := SixteenThreeSix85.layouts K sixteen
   exact ⟨sub,sizes,either.resolve_left fun h => K.bad (six_pairs_cut K.sat K.order K.mass K.degrees sixteen h.1)⟩
 
+#print axioms incidence_budget
+#print axioms independent_parts
 #print axioms six_pairs_cut
 #print axioms remaining_layout
 end Erdos23AdjacentNine.SixPairCut85

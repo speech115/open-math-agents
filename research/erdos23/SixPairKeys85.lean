@@ -123,9 +123,9 @@ private theorem injective_key : Set.InjOn (highPart G) (singleHits G : Set V) :=
   · exact (neighbor_independent G K.sat.prop y w c (show w∈N G y from yr ▸ mem_insert_of_mem wy)
       (show c∈N G y from yr ▸ mem_insert_self ..) wb).elim
 
-/-- Each seven-neighbour trace from a one-hit singleton is unique among
-these singletons and is also attained by at least two repeated vertices. -/
-theorem double_copies : 2*(singleHits G).card≤(copies G).card := by
+omit F in
+/-- Distinct one-hit traces have disjoint sets of repeated witnesses. -/
+theorem double_copies_of_inj (inj : Set.InjOn (highPart G) (singleHits G : Set V)) : 2*(singleHits G).card≤(copies G).card := by
   classical
   let B := singleHits G
   let C := copies G
@@ -140,10 +140,10 @@ theorem double_copies : 2*(singleHits G).card≤(copies G).card := by
     have one : P={x} := by
       apply Subset.antisymm _ (singleton_subset_iff.mpr xp)
       intro y yp
-      exact mem_singleton.mpr (injective_key K F (mem_filter.mp yp).1 xm ((mem_filter.mp yp).2.trans xkey.symm))
+      exact mem_singleton.mpr (inj (mem_filter.mp yp).1 xm ((mem_filter.mp yp).2.trans xkey.symm))
     change 2*P.card≤_
     rw [one,card_singleton,mul_one]
-    obtain ⟨_,z,_,_,_,zl,_,_,_,_,_,_,_,_,_,many⟩ := data_of_hit K F xm
+    obtain ⟨_,z,_,zl,_,_,many⟩ := partner K xm
     change key x=Y at xkey
     rw [show highPart G x=Y from xkey] at many
     let T := univ.filter fun t => N G t=insert z Y
@@ -174,6 +174,10 @@ theorem double_copies : 2*(singleHits G).card≤(copies G).card := by
   have h := sum_le_sum (s:=J) (fun Y _ => bound Y)
   rwa [←mul_sum,total B subset_union_left,total C subset_union_right] at h
 
+theorem double_copies : 2*(singleHits G).card≤(copies G).card :=
+  double_copies_of_inj K (injective_key K F)
+
+#print axioms double_copies_of_inj
 #print axioms two_low_edges
 #print axioms double_copies
 end Erdos23AdjacentNine.SixPairKeys85
