@@ -125,7 +125,6 @@ private theorem forced_counts (f : V → Fin 8)
     (sizes : ∀ i,(part f i).card=(![2,2,1,1,6,5,3,2] : Fin 8 → ℕ) i)
     (ind : ∀ (i : Fin 8), 4 ≤ i.val → i.val ≤ 6 → edges G f i i=0)
     (mass : G.edgeFinset.card=85) (cap : ∀ v,G.degree v≤8)
-    (full : ∀ v∈part f 4,G.degree v=8)
     (rare : edges G f 7 7=0 ∨ (edges G f 7 7=2 ∧ edges G f 5 7≤5))
     (bad : ¬∃ c : V → Bool,lossOn G univ c≤34) :
     edges G f 7 7=0 ∧ edges G f 4 7=7 ∧ edges G f 5 7=7 ∧ edges G f 6 7=2 ∧
@@ -155,7 +154,9 @@ private theorem forced_counts (f : V → Fin 8)
   have a := upper 5; have b := upper 6; have c := upper 7
   rw [sizes] at a b c
   change vol 5≤5*8 at a; change vol 6≤3*8 at b; change vol 7≤2*8 at c
-  have d : vol 4=48 := by dsimp [vol]; rw [sum_congr rfl full,sum_const,Nat.nsmul_eq_mul,sizes]; rfl
+  have d := upper 4
+  rw [sizes] at d
+  change vol 4≤6*8 at d
   have fail (k : Fin 3) : 34<(∑ i,∑ j,if colours k i=colours k j then M i j else 0) := by
     rw [←table,←colour_loss]
     exact Nat.lt_of_not_ge fun h => bad ⟨_,h⟩
@@ -244,8 +245,8 @@ private theorem partition_cut (tri : G.CliqueFree 3) (f : V → Fin 8)
     (link : ∀ v,(f v).val<4 → ∀ w,G.Adj v w ↔ coreLink (f v) (f w))
     (sizes : ∀ i,(part f i).card=(![2,2,1,1,6,5,3,2] : Fin 8 → ℕ) i)
     (ind : ∀ (i : Fin 8), 4 ≤ i.val → i.val ≤ 6 → ∀ x∈part f i,∀ y∈part f i,¬G.Adj x y)
-    (mass : G.edgeFinset.card=85) (cap : ∀ v,G.degree v≤8) (floor : ∀ v,7≤G.degree v)
-    (full : ∀ v∈part f 4,G.degree v=8) : ∃ c : V → Bool,lossOn G univ c≤34 := by
+    (mass : G.edgeFinset.card=85) (cap : ∀ v,G.degree v≤8) (floor : ∀ v,7≤G.degree v) :
+    ∃ c : V → Bool,lossOn G univ c≤34 := by
   classical
   by_contra bad
   let Q := part f 4
@@ -282,7 +283,7 @@ private theorem partition_cut (tri : G.CliqueFree 3) (f : V → Fin 8)
         ind i l u v m w (mem_inter.mp h).2 ((G.mem_neighborFinset _ _).mp (mem_inter.mp h).1))
   have diag (i : Fin 8) (l : 4 ≤ i.val) (u : i.val ≤ 6) : edges G f i i=0 :=
     sum_eq_zero fun _ h => isolated l u h
-  obtain ⟨noR,qr,_,cr,cv,rv⟩ := forced_counts G f link sizes diag mass cap full rare bad
+  obtain ⟨noR,qr,_,cr,cv,rv⟩ := forced_counts G f link sizes diag mass cap rare bad
   have degR (v) (hm : v∈R) : G.degree v=8 := by
     have k := sum_erase_add R (fun i => G.degree i) hm
     have u := sum_le_sum (s:=R.erase v) (fun i _ => cap i)
@@ -329,11 +330,11 @@ private theorem partition_cut (tri : G.CliqueFree 3) (f : V → Fin 8)
 /-- The two attachment neighbours and two alternate common neighbours
 force a cut with at most seventeen monochromatic edges when the
 attachment neighbours have the same neighbourhood. -/
-theorem double_attachment_cut_85 (tri : G.CliqueFree 3) (order : Fintype.card V=22)
+theorem double_attachment_general_cut_85 (tri : G.CliqueFree 3) (order : Fintype.card V=22)
     (mass : G.edgeFinset.card=85) (cap : ∀ v,G.degree v≤8) (floor : ∀ v,7≤G.degree v)
     (x z : V) (dx : G.degree x=8) (dz : G.degree z=7) (za : z∉G.neighborFinset x)
     (P : Finset V) (common : G.neighborFinset z∩G.neighborFinset x=P) (two : P.card=2)
-    (low : ∀ p∈P,G.degree p=7) (full : ∀ q∈G.neighborFinset x\P,G.degree q=8)
+    (low : ∀ p∈P,G.degree p=7)
     (same : ∀ a∈P,∀ b∈P,G.neighborFinset a=G.neighborFinset b)
     (many : 2≤(univ.filter fun y => G.neighborFinset y=insert z (G.neighborFinset x\P)).card) :
     ∃ c : V → Bool,lossOn G univ c≤34 := by
@@ -453,8 +454,19 @@ theorem double_attachment_cut_85 (tri : G.CliqueFree 3) (order : Fintype.card V=
       exact neighbor_independent G tri p a b (mem_sdiff.mp am).1 (mem_sdiff.mp bm).1
     · subst i; rw [bZ] at am bm
       exact neighbor_independent G tri z a b (mem_sdiff.mp am).1 (mem_sdiff.mp bm).1
-  apply partition_cut G tri f link sizes indep mass cap floor
-  intro v h; rw [bq] at h; exact full v h
+  exact partition_cut G tri f link sizes indep mass cap floor
+
+set_option linter.unusedVariables false in
+/-- The specialization with six full neighbours at the root. -/
+theorem double_attachment_cut_85 (tri : G.CliqueFree 3) (order : Fintype.card V=22)
+    (mass : G.edgeFinset.card=85) (cap : ∀ v,G.degree v≤8) (floor : ∀ v,7≤G.degree v)
+    (x z : V) (dx : G.degree x=8) (dz : G.degree z=7) (za : z∉G.neighborFinset x)
+    (P : Finset V) (common : G.neighborFinset z∩G.neighborFinset x=P) (two : P.card=2)
+    (low : ∀ p∈P,G.degree p=7) (full : ∀ q∈G.neighborFinset x\P,G.degree q=8)
+    (same : ∀ a∈P,∀ b∈P,G.neighborFinset a=G.neighborFinset b)
+    (many : 2≤(univ.filter fun y => G.neighborFinset y=insert z (G.neighborFinset x\P)).card) :
+    ∃ c : V → Bool,lossOn G univ c≤34 := by
+  exact double_attachment_general_cut_85 G tri order mass cap floor x z dx dz za P common two low same many
 
 
 /-- The entire two-low, six-high neighbourhood case at a singleton
@@ -493,6 +505,7 @@ theorem singleton_three_seven_85 (sat : Maximal (fun K : SimpleGraph V => K.Cliq
   have ne : G.degree j≠7 := fun e => (mem_sdiff.mp jm).2 (mem_filter.mpr ⟨(mem_sdiff.mp jm).1,e⟩)
   have a := cap j; have b := floor j; omega
 
+#print axioms double_attachment_general_cut_85
 #print axioms double_attachment_cut_85
 #print axioms two_seven_cut_85
 #print axioms singleton_three_seven_85
