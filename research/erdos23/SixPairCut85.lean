@@ -10,7 +10,7 @@ open private mask mask_add internal_sum neighbor_independent FiveHighParts.induc
 open private hits from ThreeSixCut85
 variable {V : Type*} [Fintype V] {G : SimpleGraph V} (K : Case G)
 include K in
-theorem incidence_budget (used : 2*(singleHits G).card≤(copies G).card) : 2*(roots G).card+(singleHits G).card+2*edgesOn G (lows G)≤18 := by
+theorem low_volume : 2*(roots G).card+(copies G).card+2*edgesOn G (lows G)≤18+(singleHits G).card := by
   classical
   let U := roots G
   let L := lows G
@@ -27,7 +27,6 @@ theorem incidence_budget (used : 2*(singleHits G).card≤(copies G).card) : 2*(r
   have need := sum_le_sum point
   rw [sum_const,Nat.nsmul_eq_mul,sum_add_distrib,sum_boole,Nat.cast_id] at need
   change U.card*2≤(∑ x∈U,d x)+(singleHits G).card at need
-  change 2*(singleHits G).card≤C.card at used
   have extra := sum_le_sum (s:=C) (fun v (m : v∈C) => show 1≤d v from card_pos.mpr (mem_filter.mp m).2)
   rw [sum_const,Nat.nsmul_eq_mul,mul_one] at extra
   have limit := sum_le_sum (s:=L) (fun v (m : v∈L) => show (mask G E v).card+(mask G L v).card≤6 by
@@ -39,7 +38,12 @@ theorem incidence_budget (used : 2*(singleHits G).card≤(copies G).card) : 2*(r
   change (∑ x∈L,(mask G L x).card)=2*edgesOn G L at inside
   change (∑ x∈U∪C,d x)+_≤_ at limit
   rw [sum_union sep,inside] at limit
-  change 2*U.card+(singleHits G).card+2*edgesOn G L≤18
+  change 2*U.card+C.card+2*edgesOn G L≤18+(singleHits G).card
+  omega
+
+include K in
+theorem incidence_budget (used : 2*(singleHits G).card≤(copies G).card) : 2*(roots G).card+(singleHits G).card+2*edgesOn G (lows G)≤18 := by
+  have := low_volume K
   omega
 
 include K in
@@ -158,6 +162,7 @@ theorem remaining_layout (K : Case G) (sixteen : (univ.image (N G)).card=16) :
   obtain ⟨sub,sizes,either⟩ := SixteenThreeSix85.layouts K sixteen
   exact ⟨sub,sizes,either.resolve_left fun h => K.bad (six_pairs_cut K.sat K.order K.mass K.degrees sixteen h.1)⟩
 
+#print axioms low_volume
 #print axioms incidence_budget
 #print axioms independent_parts
 #print axioms six_pairs_cut

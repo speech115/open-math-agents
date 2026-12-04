@@ -27,13 +27,10 @@ private theorem row_size {x} (xm : x∈singleHits G) : (highPart G x).card=7 := 
 
 include K F
 
-private theorem data_of_hit {x} (xm : x∈singleHits G) :
-    ∃ a z w b, a∈lows G ∧ z∈lows G ∧ b∈lows G ∧ G.Adj a z ∧
-      a≠b ∧ z≠b ∧ N G x=insert a (highPart G x) ∧ w∈highPart G x ∧ G.Adj w b ∧
-      mask G (lows G) w={b} ∧ w∈singleHits G ∧
-      2≤(univ.filter fun t => N G t=insert z (highPart G x)).card := by
+private theorem neighbour_of_frame {x} (xm : x∈singleHits G) :
+    ∃ w∈highPart G x,w∈roots G := by
   classical
-  obtain ⟨a,z,al,zl,az,one,targets⟩ := partner K xm
+  obtain ⟨a,_,al,_,_,one,_⟩ := partner K xm
   let Y := highPart G x
   have row : N G x=insert a Y := restore x one
   have ax : a∈N G x := row ▸ mem_insert_self ..
@@ -49,6 +46,22 @@ private theorem data_of_hit {x} (xm : x∈singleHits G) :
   obtain ⟨wx,ws⟩ := mem_inter.mp wm
   have wy : w∈Y := (mem_insert.mp (row ▸ wx)).resolve_left wa
   have wr : w∈roots G := mem_sdiff.mpr ⟨ws,(mem_sdiff.mp wy).2⟩
+  exact ⟨w,wy,wr⟩
+
+omit F in
+private theorem data_of_hit {x} (xm : x∈singleHits G)
+    (contact : ∃ w∈highPart G x,w∈roots G) :
+    ∃ a z w b, a∈lows G ∧ z∈lows G ∧ b∈lows G ∧ G.Adj a z ∧
+      a≠b ∧ z≠b ∧ N G x=insert a (highPart G x) ∧ w∈highPart G x ∧ G.Adj w b ∧
+      mask G (lows G) w={b} ∧ w∈singleHits G ∧
+      2≤(univ.filter fun t => N G t=insert z (highPart G x)).card := by
+  classical
+  obtain ⟨a,z,al,zl,az,one,targets⟩ := partner K xm
+  let Y := highPart G x
+  have row : N G x=insert a Y := restore x one
+  have ax : a∈N G x := row ▸ mem_insert_self ..
+  obtain ⟨w,wy,wr⟩ := contact
+  have wx := (mem_sdiff.mp wy).1
   obtain ⟨b,bm⟩ := hits K wr
   obtain ⟨bw,bl⟩ := mem_inter.mp bm
   have wb := (G.mem_neighborFinset _ _).mp bw
@@ -78,10 +91,12 @@ private theorem data_of_hit {x} (xm : x∈singleHits G) :
   have wh : w∈singleHits G := mem_filter.mpr ⟨wr,by rw [oneW,card_singleton]⟩
   exact ⟨a,z,w,b,al,zl,bl,az,ab,zb,row,wy,wb,oneW,wh,targets⟩
 
+omit F in
 /-- When one hit exists, the third low must also have a low neighbour.
 Thus the three low vertices span at least two edges. -/
-theorem two_low_edges {x} (xm : x∈singleHits G) : 2≤edgesOn G (lows G) := by
-  obtain ⟨a,z,w,b,al,zl,bl,az,ab,zb,_,_,_,one,wh,_⟩ := data_of_hit K F xm
+theorem two_low_edges_of_contact {x} (xm : x∈singleHits G)
+    (contact : ∃ w∈highPart G x,w∈roots G) : 2≤edgesOn G (lows G) := by
+  obtain ⟨a,z,w,b,al,zl,bl,az,ab,zb,_,_,_,one,wh,_⟩ := data_of_hit K xm contact
   obtain ⟨b',u,_,ul,bu,seen,_⟩ := partner K wh
   have bb : b=b' := singleton_inj.mp (one.symm.trans seen)
   subst b'
@@ -100,10 +115,14 @@ theorem two_low_edges {x} (xm : x∈singleHits G) : 2≤edgesOn G (lows G) := by
     · exact zb (congrArg Subtype.val h).symm
   exact (card_pair dif) ▸ card_le_card (insert_subset h₁ (singleton_subset_iff.mpr h₂))
 
-private theorem injective_key : Set.InjOn (highPart G) (singleHits G : Set V) := by
+theorem two_low_edges {x} (xm : x∈singleHits G) : 2≤edgesOn G (lows G) :=
+  two_low_edges_of_contact K xm (neighbour_of_frame K F xm)
+
+omit F in
+theorem origin_unique_of_contact {x y} (xm : x∈singleHits G) (ym : y∈singleHits G)
+    (eq : highPart G x=highPart G y) (contact : ∃ w∈highPart G x,w∈roots G) : x=y := by
   classical
-  intro x xm y ym eq
-  obtain ⟨a,z,w,b,al,zl,bl,az,ab,zb,row,wy,wb,_,_,targets⟩ := data_of_hit K F xm
+  obtain ⟨a,z,w,b,al,zl,bl,az,ab,zb,row,wy,wb,_,_,targets⟩ := data_of_hit K xm contact
   obtain ⟨c,_,cl,_,_,one,_⟩ := partner K ym
   have yr := restore (G:=G) y one
   rw [←eq] at yr
@@ -122,6 +141,9 @@ private theorem injective_key : Set.InjOn (highPart G) (singleHits G : Set V) :=
     omega
   · exact (neighbor_independent G K.sat.prop y w c (show w∈N G y from yr ▸ mem_insert_of_mem wy)
       (show c∈N G y from yr ▸ mem_insert_self ..) wb).elim
+
+private theorem injective_key : Set.InjOn (highPart G) (singleHits G : Set V) :=
+  fun _ xm _ ym eq => origin_unique_of_contact K xm ym eq (neighbour_of_frame K F xm)
 
 omit F in
 /-- Distinct one-hit traces have disjoint sets of repeated witnesses. -/
@@ -177,6 +199,8 @@ theorem double_copies_of_inj (inj : Set.InjOn (highPart G) (singleHits G : Set V
 theorem double_copies : 2*(singleHits G).card≤(copies G).card :=
   double_copies_of_inj K (injective_key K F)
 
+#print axioms origin_unique_of_contact
+#print axioms two_low_edges_of_contact
 #print axioms double_copies_of_inj
 #print axioms two_low_edges
 #print axioms double_copies

@@ -75,6 +75,76 @@ theorem adjacent_lows_of_single_hit {x} (xm : x∈singleHits G) :
   exact ⟨a,al,z,zl,az⟩
 
 include K in
+theorem occupied_fibre (Y : Finset V)
+    (occupied : ((singleHits G).filter fun x => highPart G x=Y).Nonempty) :
+    ((singleHits G).filter fun x => highPart G x=Y).card≤2 ∧
+    2≤((copies G).filter fun x => highPart G x=Y).card := by
+  classical
+  let B := singleHits G
+  let C := copies G
+  let key := highPart G
+  let P := B.filter fun x => key x=Y
+  obtain ⟨x,(xp : x∈P)⟩ := occupied
+  obtain ⟨xb,xkey⟩ := mem_filter.mp xp
+  obtain ⟨a,z,al,zl,_,cut,many⟩ := partner K xb
+  change key x=Y at xkey
+  rw [show highPart G x=Y from xkey] at many
+  have sep : Disjoint Y (lows G) := xkey ▸ (show Disjoint (highPart G x) (lows G) from disjoint_sdiff_self_left)
+  let T := univ.filter fun v => N G v=insert z Y
+  have repeated {v} (vm : v∈T) : v∉S G := by
+    intro single
+    have sub : T⊆{v} := fun w wm => mem_singleton.mpr ((mem_filter.mp single).2 w
+      ((mem_filter.mp wm).2.trans (mem_filter.mp vm).2.symm))
+    have small := card_le_card sub
+    change 2≤T.card at many
+    rw [card_singleton] at small; omega
+  have zy : z∉Y := fun m => disjoint_left.mp sep m zl
+  have sz : Y.card=7 := by
+    have nx := restore (G:=G) x cut
+    rw [show highPart G x=Y from xkey] at nx
+    have v := congrArg card nx
+    rw [G.card_neighborFinset_eq_degree,high K (mem_sdiff.mp (mem_filter.mp xb).1).2,
+      card_insert_of_notMem (fun m => disjoint_left.mp sep m al)] at v
+    omega
+  have sub : T⊆C.filter (fun v => key v=Y) := by
+    intro v vm
+    have eq := (mem_filter.mp vm).2
+    change N G v=insert z Y at eq
+    have dv := congrArg card eq
+    rw [G.card_neighborFinset_eq_degree,card_insert_of_notMem zy,sz] at dv
+    have cm : v∈C := mem_filter.mpr ⟨mem_compl.mpr (fun m => (mem_union.mp m).elim (repeated vm)
+      (fun low => by have h := (mem_filter.mp low).2; omega)),
+      ⟨z,mem_inter.mpr ⟨(show z∈N G v from eq.symm ▸ mem_insert_self z Y),zl⟩⟩⟩
+    refine mem_filter.mpr ⟨cm,?_⟩
+    change N G v \ lows G=Y
+    rw [eq]
+    ext w
+    have d : w∈Y → w∉lows G := fun m hm => disjoint_left.mp sep m hm
+    simp only [mem_sdiff,mem_insert]
+    constructor
+    · rintro ⟨rfl|m,nl⟩; exact (nl zl).elim; exact m
+    · intro m; exact ⟨Or.inr m,d m⟩
+  have orig (y) (yp : y∈P) : ∃ b∈(lows G).erase z,N G y=insert b Y := by
+    obtain ⟨yb,ky⟩ := mem_filter.mp yp
+    obtain ⟨b,_,bl,_,_,seen,_⟩ := partner K yb
+    have r := restore (G:=G) y seen
+    rw [show highPart G y=Y from ky] at r
+    have ne : b≠z := by
+      rintro rfl
+      exact repeated (mem_filter.mpr ⟨mem_univ _,r⟩) (mem_sdiff.mp (mem_filter.mp yb).1).1
+    exact ⟨b,mem_erase.mpr ⟨ne,bl⟩,r⟩
+  have im : P.image (N G)⊆((lows G).erase z).image (fun b => insert b Y) := by
+    intro R rm
+    obtain ⟨y,yp,rfl⟩ := mem_image.mp rm
+    obtain ⟨b,bl,eq⟩ := orig y yp
+    exact mem_image.mpr ⟨b,bl,eq.symm⟩
+  have inj : Set.InjOn (N G) (↑P) := fun y _ w wm eq => (mem_filter.mp
+    (mem_sdiff.mp (mem_filter.mp (mem_filter.mp wm).1).1).1).2 y eq
+  have card := (card_le_card im).trans card_image_le
+  rw [card_image_of_injOn inj,card_erase_of_mem zl,low_count K] at card
+  exact ⟨card,many.trans (card_le_card sub)⟩
+
+include K in
 /-- Group the exchanged rows by their seven high neighbours. Each group has
 at most two singleton origins and at least two repeated target vertices. -/
 theorem single_hits_le_copies : (singleHits G).card≤(copies G).card := by
@@ -84,74 +154,18 @@ theorem single_hits_le_copies : (singleHits G).card≤(copies G).card := by
   let key := highPart G
   let J := (B∪C).image key
   have bound (Y : Finset V) : (B.filter (fun x => key x=Y)).card≤(C.filter (fun v => key v=Y)).card := by
-    let P := B.filter fun x => key x=Y
-    by_cases empty : P=∅
-    · change P.card≤_; simp [empty]
-    obtain ⟨x,xp⟩ := nonempty_iff_ne_empty.mpr empty
-    obtain ⟨xb,xkey⟩ := mem_filter.mp xp
-    obtain ⟨a,z,al,zl,_,cut,many⟩ := partner K xb
-    change key x=Y at xkey
-    rw [show highPart G x=Y from xkey] at many
-    have sep : Disjoint Y (lows G) := xkey ▸ (show Disjoint (highPart G x) (lows G) from disjoint_sdiff_self_left)
-    let T := univ.filter fun v => N G v=insert z Y
-    have repeated {v} (vm : v∈T) : v∉S G := by
-      intro single
-      have sub : T⊆{v} := fun w wm => mem_singleton.mpr ((mem_filter.mp single).2 w
-        ((mem_filter.mp wm).2.trans (mem_filter.mp vm).2.symm))
-      have small := card_le_card sub
-      change 2≤T.card at many
-      rw [card_singleton] at small; omega
-    have zy : z∉Y := fun m => disjoint_left.mp sep m zl
-    have sz : Y.card=7 := by
-      have nx := restore (G:=G) x cut
-      rw [show highPart G x=Y from xkey] at nx
-      have v := congrArg card nx
-      rw [G.card_neighborFinset_eq_degree,high K (mem_sdiff.mp (mem_filter.mp xb).1).2,
-        card_insert_of_notMem (fun m => disjoint_left.mp sep m al)] at v
-      omega
-    have sub : T⊆C.filter (fun v => key v=Y) := by
-      intro v vm
-      have eq := (mem_filter.mp vm).2
-      change N G v=insert z Y at eq
-      have dv := congrArg card eq
-      rw [G.card_neighborFinset_eq_degree,card_insert_of_notMem zy,sz] at dv
-      have cm : v∈C := mem_filter.mpr ⟨mem_compl.mpr (fun m => (mem_union.mp m).elim (repeated vm)
-        (fun low => by have h := (mem_filter.mp low).2; omega)),
-        ⟨z,mem_inter.mpr ⟨(show z∈N G v from eq.symm ▸ mem_insert_self z Y),zl⟩⟩⟩
-      refine mem_filter.mpr ⟨cm,?_⟩
-      change N G v \ lows G=Y
-      rw [eq]
-      ext w
-      have d : w∈Y → w∉lows G := fun m hm => disjoint_left.mp sep m hm
-      simp only [mem_sdiff,mem_insert]
-      constructor
-      · rintro ⟨rfl|m,nl⟩; exact (nl zl).elim; exact m
-      · intro m; exact ⟨Or.inr m,d m⟩
-    have orig (y) (yp : y∈P) : ∃ b∈(lows G).erase z,N G y=insert b Y := by
-      obtain ⟨yb,ky⟩ := mem_filter.mp yp
-      obtain ⟨b,_,bl,_,_,seen,_⟩ := partner K yb
-      have r := restore (G:=G) y seen
-      rw [show highPart G y=Y from ky] at r
-      have ne : b≠z := by
-        rintro rfl
-        exact repeated (mem_filter.mpr ⟨mem_univ _,r⟩) (mem_sdiff.mp (mem_filter.mp yb).1).1
-      exact ⟨b,mem_erase.mpr ⟨ne,bl⟩,r⟩
-    have im : P.image (N G)⊆((lows G).erase z).image (fun b => insert b Y) := by
-      intro R rm
-      obtain ⟨y,yp,rfl⟩ := mem_image.mp rm
-      obtain ⟨b,bl,eq⟩ := orig y yp
-      exact mem_image.mpr ⟨b,bl,eq.symm⟩
-    have inj : Set.InjOn (N G) (↑P) := fun y _ w wm eq => (mem_filter.mp
-      (mem_sdiff.mp (mem_filter.mp (mem_filter.mp wm).1).1).1).2 y eq
-    have card := (card_le_card im).trans card_image_le
-    rw [card_image_of_injOn inj,card_erase_of_mem zl,low_count K] at card
-    exact card.trans (many.trans (card_le_card sub))
+    by_cases occupied : (B.filter fun x => key x=Y).Nonempty
+    · have h := occupied_fibre K Y occupied
+      exact h.1.trans h.2
+    · rw [not_nonempty_iff_eq_empty.mp occupied,card_empty]
+      exact Nat.zero_le _
   have total (D : Finset V) (d : D⊆B∪C) : (∑ Y∈J,(D.filter fun x => key x=Y).card)=D.card := by
     have h := sum_fiberwise_of_maps_to (s:=D) (t:=J) (g:=key) (fun _ m => mem_image_of_mem _ (d m)) (fun _ => (1:ℕ))
     simpa only [sum_const,Nat.nsmul_eq_mul,mul_one] using h
   have h := sum_le_sum (s:=J) (fun Y _ => bound Y)
   rwa [total B subset_union_left,total C subset_union_right] at h
 
+#print axioms occupied_fibre
 #print axioms adjacent_lows_of_single_hit
 #print axioms single_hits_le_copies
 end Erdos23AdjacentNine.ThreeSixTraces85
