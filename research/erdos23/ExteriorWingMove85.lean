@@ -10,15 +10,16 @@ open FiveTotals16 (edgesOn)
 open private N totalDeficit from Deficit85
 open private mask Independent neighbor_independent from AdjacentNine
 open private cross_count crosses from SixBipartition16
+open private even_loss from Singleton85
 open private zero_edges from SixteenEvenCut85
 variable {V : Type*} [Fintype V] (G : SimpleGraph V)
 
 /-- Move a degree-eight vertex with five exterior neighbours out of one
 root neighbourhood. Its neighbourhood and the remaining exterior vertex
 give a bipartition after the move. -/
-theorem move_cut (A B D : Finset V) (tri : G.CliqueFree 3) (ab : Disjoint A B)
+theorem move_cut_of_le (A B D : Finset V) (tri : G.CliqueFree 3) (ab : Disjoint A B)
     (comp : D=(A∪B)ᶜ) (dc : D.card=6) (ia : Independent G A) (ib : Independent G B)
-    (budget : (∑ x∈D,G.degree x)=2*edgesOn G D+36)
+    (budget : (∑ x∈D,G.degree x)≤2*edgesOn G D+37)
     {w : V} (wa : w∈A) (full : G.degree w=8) (five : (mask G D w).card=5) :
     ∃ c : V → Bool,lossOn G univ c≤34 := by
   classical
@@ -58,8 +59,38 @@ theorem move_cut (A B D : Finset V) (tri : G.CliqueFree 3) (ab : Disjoint A B)
   have sing : edgesOn G {w}=0 := zero_edges G _ (by simp)
   rw [sing,sum_singleton,five,show D∪{w}=E by ext; simp [E]] at eu
   change lossOn G univ c+2*edgesOn G E≤∑ x∈insert w D,G.degree x at h
-  rw [sum_insert we,full,budget] at h
+  rw [sum_insert we,full] at h
+  obtain ⟨k,hk⟩ := even_loss G c
   exact ⟨c,by omega⟩
+
+theorem move_cut (A B D : Finset V) (tri : G.CliqueFree 3) (ab : Disjoint A B)
+    (comp : D=(A∪B)ᶜ) (dc : D.card=6) (ia : Independent G A) (ib : Independent G B)
+    (budget : (∑ x∈D,G.degree x)=2*edgesOn G D+36)
+    {w : V} (wa : w∈A) (full : G.degree w=8) (five : (mask G D w).card=5) :
+    ∃ c : V → Bool,lossOn G univ c≤34 :=
+  move_cut_of_le G A B D tri ab comp dc ia ib (by omega) wa full five
+
+/-- Distinct full vertices of an independent wing set each consume an
+edge across the boundary of that set. -/
+theorem full_contacts (W I : Finset V) (iw : I⊆W) (ind : Independent G I)
+    (contact : ∀ w∈W,G.degree w=8 → 0<(mask G W w).card) :
+    (I.filter fun w => G.degree w=8).card≤edgesOn G W := by
+  classical
+  let F := I.filter fun w => G.degree w=8
+  have fi : F⊆I := filter_subset _ _
+  have cover := union_sdiff_of_subset iw
+  have crossRow (w) (wi : w∈I) : mask G W w=mask G (W\I) w := by
+    simpa only [cover] using crosses G I (W\I) ind w wi
+  have few := sum_le_sum (s:=F) (f:=fun _ => 1) (g:=fun w => (mask G (W\I) w).card) (by
+    intro w wf
+    rw [←crossRow w (fi wf)]
+    exact contact w (iw (fi wf)) (mem_filter.mp wf).2)
+  simp only [sum_const,Nat.nsmul_eq_mul,Nat.mul_one] at few
+  have sup := sum_le_sum_of_subset_of_nonneg (f:=fun w => (mask G (W\I) w).card) fi (fun _ _ _ => Nat.zero_le _)
+  have eu := PairTransversal15.edge_union G (W\I) I disjoint_sdiff_self_right.symm
+  rw [(union_comm _ _).trans cover] at eu
+  change F.card≤edgesOn G W
+  omega
 
 /-- An independent row of eight wing neighbours cannot all be supplied:
 every full neighbour needs a distinct edge incident to the row, while
@@ -81,18 +112,7 @@ theorem seven_wing_neighbours (D W : Finset V) (tri : G.CliqueFree 3) (order : F
   change I.card≤7
   by_contra! large
   have ic : I.card=8 := by omega
-  have cover := union_sdiff_of_subset iw
-  have crossRow (w) (wi : w∈I) : mask G W w=mask G (W\I) w := by
-    simpa only [cover] using crosses G I (W\I) ind w wi
-  have few := sum_le_sum (s:=F) (f:=fun _ => 1) (g:=fun w => (mask G (W\I) w).card) (by
-    intro w wf
-    rw [←crossRow w (fi wf)]
-    exact contact w (iw (fi wf)) (mem_filter.mp wf).2)
-  simp only [sum_const,Nat.nsmul_eq_mul,Nat.mul_one] at few
-  have sup := sum_le_sum_of_subset_of_nonneg (f:=fun w => (mask G (W\I) w).card) fi (fun _ _ _ => Nat.zero_le _)
-  have eu := PairTransversal15.edge_union G (W\I) I disjoint_sdiff_self_right.symm
-  rw [(union_comm _ _).trans cover] at eu
-  have fc : F.card≤edgesOn G W := by omega
+  have fc : F.card≤edgesOn G W := full_contacts G W I iw ind contact
   have deficit := totalDeficit G order mass cap
   have separate : Disjoint D (I\F) := sep.symm.mono_right (sdiff_subset.trans iw)
   have used := sum_le_sum_of_subset_of_nonneg (f:=fun v => 8-G.degree v) (subset_univ (D∪(I\F))) (fun _ _ _ => Nat.zero_le _)
@@ -109,6 +129,8 @@ theorem seven_wing_neighbours (D W : Finset V) (tri : G.CliqueFree 3) (order : F
   rw [sum_add_distrib,sum_const,Nat.nsmul_eq_mul,dc,budget] at inside
   omega
 
+#print axioms move_cut_of_le
 #print axioms move_cut
+#print axioms full_contacts
 #print axioms seven_wing_neighbours
 end Erdos23AdjacentNine.ExteriorWingMove85

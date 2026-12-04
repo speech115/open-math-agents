@@ -8,11 +8,11 @@ open private mask Independent neighbor_independent mask_disjoint from AdjacentNi
 open private zero_edges from SixteenEvenCut85
 variable {V : Type*} [Fintype V] (G : SimpleGraph V)
 
-/-- With 36 contacts to ten wing vertices and at most seven contacts per row,
-two disjoint exterior edges would account for at most 10+10+7+7. -/
-theorem star (D W : Finset V) (dc : D.card=6) (wc : W.card=10)
-    (tri : G.CliqueFree 3) (rows : ∀ x∈D,(mask G W x).card≤7)
-    (total : (∑ x∈D,(mask G W x).card)=36) (positive : 0<edgesOn G D) :
+/-- Two disjoint edges account for at most ten wing contacts each;
+the two remaining exterior rows together account for at most twice m. -/
+theorem star_of_sum {m : ℕ} (D W : Finset V) (dc : D.card=6) (wc : W.card=10)
+    (tri : G.CliqueFree 3) (rows : ∀ x∈D,(mask G W x).card≤m)
+    (total : 20+2*m<(∑ x∈D,(mask G W x).card)) (positive : 0<edgesOn G D) :
     ∃ c∈D,Independent G (D.erase c) := by
   classical
   let h := fun x => (mask G W x).card
@@ -37,7 +37,7 @@ theorem star (D W : Finset V) (dc : D.card=6) (wc : W.card=10)
     have b₁ := bound ij
     have b₂ := bound kl
     change (∑ v∈D\(P∪Q),h v)≤_ at rem
-    change (∑ v∈D,h v)=36 at total
+    change 20+2*m<(∑ v∈D,h v) at total
     omega
   obtain ⟨i,im,j,jm,ij⟩ : ∃ i∈D,∃ j∈D,G.Adj i j := by
     by_contra! none
@@ -72,5 +72,12 @@ theorem star (D W : Finset V) (dc : D.card=6) (wc : W.card=10)
     · exact iz (yi ▸ xz ▸ xy.symm)
     · exact zi (yz.symm.trans yi)
 
+theorem star (D W : Finset V) (dc : D.card=6) (wc : W.card=10)
+    (tri : G.CliqueFree 3) (rows : ∀ x∈D,(mask G W x).card≤7)
+    (total : (∑ x∈D,(mask G W x).card)=36) (positive : 0<edgesOn G D) :
+    ∃ c∈D,Independent G (D.erase c) :=
+  star_of_sum G D W dc wc tri rows (by omega) positive
+
+#print axioms star_of_sum
 #print axioms star
 end Erdos23AdjacentNine.ExteriorMatching85
