@@ -59,8 +59,8 @@ private theorem right_volume (D : Finset V) (f : Label ↪ V) (cover : univ.map 
   rw [cover] at e
   exact (sum_congr rfl (fun i _ => (card_map ..).symm.trans (congrArg card (row i)))).trans (e.symm.trans vol)
 
-private theorem step (D : Finset V) (six : edgesOn G D=6) (tri : G.CliqueFree 3)
-    (n : Label) (k : Fin (width n)) (f : Label ↪ V) (cover : univ.map f=D)
+private theorem step (D : Finset V) (tri : G.CliqueFree 3)
+    (n : Label) (six : n.val=5 → edgesOn G D=6) (k : Fin (width n)) (f : Label ↪ V) (cover : univ.map f=D)
     (fits : Fits G f n (adjacent (word n k))) :
     ∃ (h : Label ↪ V) (l : Fin (width (n.val+1))),univ.map h=D ∧ Fits G h (n.val+1) (adjacent (word (n.val+1) l)) := by
   classical
@@ -73,6 +73,7 @@ private theorem step (D : Finset V) (six : edgesOn G D=6) (tri : G.CliqueFree 3)
     obtain ⟨nn,wrong⟩ := of_decide_eq_true cert
     have full : Fits G f 6 (grow n (word n k) r) := by simpa only [nn] using h
     have val := right_volume G D f cover _ full
+    have cnt := six nn
     exact False.elim (wrong (by omega))
   | tri a b c =>
     rw [eq] at cert
@@ -94,26 +95,39 @@ private theorem step (D : Finset V) (six : edgesOn G D=6) (tri : G.CliqueFree 3)
     intro i j hi hj
     exact (h (e i) (e j) (front i hi) (front j hj)).trans ((rel i j hi hj) ▸ Iff.rfl)
 
+private theorem label_prefix (D : Finset V) (dc : D.card=6) (tri : G.CliqueFree 3) :
+    ∀ n : Nat, n≤6 → (n=6 → edgesOn G D=6) → ∃ (f : Label ↪ V) (k : Fin (width n)),
+      univ.map f=D ∧ Fits G f n (adjacent (word n k)) := by
+  classical
+  intro n hn six
+  induction n with
+  | zero =>
+    let e := D.equivFinOfCardEq dc
+    let f : Label ↪ V := e.symm.toEmbedding.trans (Function.Embedding.subtype _)
+    refine ⟨f,⟨0,by decide⟩,?_,?_⟩
+    · ext v
+      exact ⟨fun vm => by obtain ⟨i,_,rfl⟩ := mem_map.mp vm; exact (e.symm i).property,
+        fun vm => mem_map.mpr ⟨e ⟨v,vm⟩,mem_univ _,by simp [f]⟩⟩
+    · intro _ _ hi _; omega
+  | succ n ih =>
+    obtain ⟨f,k,cover,h⟩ := ih (by omega) (fun h => by omega)
+    exact step G D tri ⟨n,by omega⟩ (fun h => six (by change n=5 at h; omega)) k f cover h
+
+/-- Label five vertices by one of the fourteen triangle-free prefixes.
+The last vertex is specified by its five adjacency bits. -/
+theorem five_and_one (D : Finset V) (dc : D.card=6) (tri : G.CliqueFree 3) :
+    ∃ (k : Fin 14) (r : Fin 32) (f : Label ↪ V), univ.map f=D ∧
+      ∀ i j,G.Adj (f i) (f j) ↔ grow 5 (word 5 k) r i j=true := by
+  obtain ⟨f,k,cover,h⟩ := label_prefix G D dc tri 5 (by decide) (by omega)
+  obtain ⟨r,bits⟩ := extend G f (5 : Label) _ h
+  exact ⟨⟨k.val,k.isLt⟩,r,f,cover,fun i j => bits i j i.isLt j.isLt⟩
+
 /-- Every six-vertex, six-edge induced graph in a triangle-free graph is
 one of the seven labelled cores in SixCoreShapes16. -/
 theorem classify (D : Finset V) (dc : D.card=6) (six : edgesOn G D=6) (tri : G.CliqueFree 3) :
     ∃ (k : Fin 7) (f : Label ↪ V),univ.map f=D ∧ ∀ i j,G.Adj (f i) (f j) ↔ j∈neighbours k i := by
   classical
-  have walk (n : Nat) (hn : n≤6) : ∃ (f : Label ↪ V) (k : Fin (width n)),
-      univ.map f=D ∧ Fits G f n (adjacent (word n k)) := by
-    induction n with
-    | zero =>
-      let e := D.equivFinOfCardEq dc
-      let f : Label ↪ V := e.symm.toEmbedding.trans (Function.Embedding.subtype _)
-      refine ⟨f,⟨0,by decide⟩,?_,?_⟩
-      · ext v
-        exact ⟨fun vm => by obtain ⟨i,_,rfl⟩ := mem_map.mp vm; exact (e.symm i).property,
-          fun vm => mem_map.mpr ⟨e ⟨v,vm⟩,mem_univ _,by simp [f]⟩⟩
-      · intro _ _ hi _; omega
-    | succ n ih =>
-      obtain ⟨f,k,cover,h⟩ := ih (by omega)
-      exact step G D six tri ⟨n,by omega⟩ k f cover h
-  obtain ⟨f,k,cover,h⟩ := walk 6 (by decide)
+  obtain ⟨f,k,cover,h⟩ := label_prefix G D dc tri 6 (by decide) (fun _ => six)
   let l : Fin 7 := ⟨k.val,k.isLt⟩
   refine ⟨l,f,cover,?_⟩
   intro i j
@@ -121,5 +135,6 @@ theorem classify (D : Finset V) (dc : D.card=6) (six : edgesOn G D=6) (tri : G.C
   rw [show adjacent (word 6 k) i j=decide (j∈neighbours l i) from SixOrbitCheck16.final_words l i j] at q
   simpa only [decide_eq_true_eq] using q
 
+#print axioms five_and_one
 #print axioms classify
 end Erdos23AdjacentNine.SixCoreOrbit16
