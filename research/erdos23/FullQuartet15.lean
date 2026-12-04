@@ -47,14 +47,15 @@ theorem eight_full (tri : G.CliqueFree 3) (order : Fintype.card V=22) (mass : G.
 
 /-- Every independent quartet of pair representatives has a common
 representative neighbour; every other representative meets at least two. -/
-theorem four {f : Lab ↪ V} (M : Frame G f) (tri : G.CliqueFree 3)
+theorem four_on {f : Lab ↪ V} {B : Finset V} (M : FrameOn G f B)
+    (represented : ∀ y∈repeated G,∃ i,N G y=N G (f i)) (tri : G.CliqueFree 3)
     (order : Fintype.card V=22) (mass : G.edgeFinset.card=85) (cap : ∀ x,G.degree x≤8)
     (bad : ¬∃ c : V → Bool,lossOn G univ c≤34) (q : Finset Lab) (qc : q.card=4)
     (ii : ∀ i∈q,∀ j∈q,¬G.Adj (f i) (f j)) :
     (∃ k,∀ i∈q,G.Adj (f k) (f i)) ∧ (∀ i∉q,2≤(q.filter fun j => G.Adj (f i) (f j)).card) := by
   classical
-  let A := block G M q
-  have ac : A.card=8 := by rw [show A=block G M q from rfl,block_size,qc]
+  let A := onBlock G M q
+  have ac : A.card=8 := by rw [show A=onBlock G M q from rfl,on_block_size,qc]
   have ia : Independent G A := by
     intro x hx y hy e
     obtain ⟨xp,xi⟩ := mem_filter.mp hx
@@ -63,16 +64,25 @@ theorem four {f : Lab ↪ V} (M : Frame G f) (tri : G.CliqueFree 3)
   have full (x) (m : x∈A) := M.full x (mem_filter.mp m).1
   obtain ⟨⟨y,yp,row⟩,hit⟩ := eight_full G tri order mass cap bad A ac ia full
   constructor
-  · refine ⟨M.idx y,fun i im => ?_⟩
-    apply (same_adj G (M.row y yp) rfl).mp
+  · obtain ⟨j,yr⟩ := represented y yp
+    refine ⟨j,fun i im => ?_⟩
+    apply (same_adj G yr rfl).mp
     apply (G.mem_neighborFinset _ _).mp; rw [show G.neighborFinset y=A from row]
     exact mem_filter.mpr ⟨M.near i,by simpa only [M.section_eq] using im⟩
   · intro i im
     have xa : f i∉A := fun m => im (M.section_eq i ▸ (mem_filter.mp m).2)
     have n := hit _ xa (M.full _ (M.near i))
-    rw [show A=block G M q from rfl,mask_size] at n
+    rw [show A=onBlock G M q from rfl,on_mask_size] at n
     omega
 
+theorem four {f : Lab ↪ V} (M : Frame G f) (tri : G.CliqueFree 3)
+    (order : Fintype.card V=22) (mass : G.edgeFinset.card=85) (cap : ∀ x,G.degree x≤8)
+    (bad : ¬∃ c : V → Bool,lossOn G univ c≤34) (q : Finset Lab) (qc : q.card=4)
+    (ii : ∀ i∈q,∀ j∈q,¬G.Adj (f i) (f j)) :
+    (∃ k,∀ i∈q,G.Adj (f k) (f i)) ∧ (∀ i∉q,2≤(q.filter fun j => G.Adj (f i) (f j)).card) :=
+  four_on G (M.onPairs G) (fun y yp => ⟨M.idx y,M.row y yp⟩) tri order mass cap bad q qc ii
+
 #print axioms eight_full
+#print axioms four_on
 #print axioms four
 end Erdos23AdjacentNine.FullQuartet15
