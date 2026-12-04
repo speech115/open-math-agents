@@ -17,8 +17,11 @@ theorem missing {X Y : Finset V} {z x y : V} (hx : x∈X) (hy : y∈Y) (no : ¬G
 
 /-- Only endpoints of extra missing pairs can split either of the two
 ordinary row types on a shore. The remaining vertex contributes one row. -/
-theorem exterior_rows (tri : G.CliqueFree 3) {B X Y : Finset V} {z : V} (L : Layout G B X Y z) :
-    (B.image (mask G B)).card≤5+2*(extra G X Y z).card := by
+theorem exterior_row_cover (tri : G.CliqueFree 3) {B X Y : Finset V} {z : V}
+    (ix : Independent G X) (iy : Independent G Y) (sep : Disjoint X Y)
+    (cover : (X∪Y)∪{z}=B) (out : z∉X∪Y) :
+    ∃ C : Finset (Finset V),C.card≤5 ∧ B.image (mask G B)⊆C∪
+      (((extra G X Y z).image Prod.fst∪(extra G X Y z).image Prod.snd).image (mask G B)) := by
   classical
   let D := extra G X Y z
   let U := mask G X z
@@ -49,14 +52,14 @@ theorem exterior_rows (tri : G.CliqueFree 3) {B X Y : Finset V} {z : V} (L : Lay
         · have wb : w∉B := by rw [←c]; simp [wp,wq,wz]
           split <;> simp [mask,wb,wq,wz]
   have left (x) (hx : x∈X) (off : x∉badX) : mask G B x=if x∈U then insert z (Y\W) else Y := by
-    apply clean X Y W x hx L.ix L.dis L.cover L.out
+    apply clean X Y W x hx ix sep cover out
     intro y hy
     constructor
     · intro no
       exact (missing G (z:=z) hx hy no).resolve_right (fun h => off (mem_image_of_mem Prod.fst h))
     · rintro ⟨h,j⟩; exact neighbor_independent G tri z x y (mem_inter.mp h).1 (mem_inter.mp j).1
   have right (y) (hy : y∈Y) (off : y∉badY) : mask G B y=if y∈W then insert z (X\U) else X := by
-    apply clean Y X U y hy L.iy L.dis.symm (by rw [union_comm Y X,L.cover]) (by rw [union_comm Y X]; exact L.out)
+    apply clean Y X U y hy iy sep.symm (by rw [union_comm Y X,cover]) (by rw [union_comm Y X]; exact out)
     intro x hx
     constructor
     · intro no
@@ -67,7 +70,7 @@ theorem exterior_rows (tri : G.CliqueFree 3) {B X Y : Finset V} {z : V} (L : Lay
   let cleanRows : Finset (Finset V) := {mask G B z,insert z (Y\W),Y,insert z (X\U),X}
   have sub : B.image (mask G B)⊆cleanRows∪(badX∪badY).image (mask G B) := by
     intro R h; obtain ⟨w,wb,rfl⟩ := mem_image.mp h
-    rcases mem_union.mp (L.cover.symm ▸ wb) with m|single
+    rcases mem_union.mp (cover.symm ▸ wb) with m|single
     · rcases mem_union.mp m with wx|wy
       · by_cases b : w∈badX
         · exact mem_union_right _ (mem_image_of_mem _ (mem_union_left _ b))
@@ -84,6 +87,18 @@ theorem exterior_rows (tri : G.CliqueFree 3) {B X Y : Finset V} {z : V} (L : Lay
       _ ≤ _ := Nat.add_le_add_right (Nat.add_le_add_right (card_insert_le _ _) 1) 1
       _ ≤ _ := Nat.add_le_add_right (Nat.add_le_add_right (Nat.add_le_add_right (card_insert_le _ _) 1) 1) 1
       _ = _ := by rw [card_singleton]
+  exact ⟨cleanRows,five,sub⟩
+
+theorem exterior_rows_of_partition (tri : G.CliqueFree 3) {B X Y : Finset V} {z : V}
+    (ix : Independent G X) (iy : Independent G Y) (sep : Disjoint X Y)
+    (cover : (X∪Y)∪{z}=B) (out : z∉X∪Y) :
+    (B.image (mask G B)).card≤5+2*(extra G X Y z).card := by
+  classical
+  let D := extra G X Y z
+  let badX := D.image Prod.fst
+  let badY := D.image Prod.snd
+  obtain ⟨C,five,sub⟩ := exterior_row_cover G tri ix iy sep cover out
+  change B.image (mask G B)⊆C∪(badX∪badY).image (mask G B) at sub
   have a := (card_le_card sub).trans (card_union_le _ _)
   have b := card_image_le (s:=badX∪badY) (f:=mask G B)
   have c := card_union_le badX badY
@@ -91,5 +106,11 @@ theorem exterior_rows (tri : G.CliqueFree 3) {B X Y : Finset V} {z : V} (L : Lay
   have y : badY.card≤D.card := card_image_le
   change _≤5+2*D.card; omega
 
+theorem exterior_rows (tri : G.CliqueFree 3) {B X Y : Finset V} {z : V} (L : Layout G B X Y z) :
+    (B.image (mask G B)).card≤5+2*(extra G X Y z).card :=
+  exterior_rows_of_partition G tri L.ix L.iy L.dis L.cover L.out
+
+#print axioms exterior_row_cover
+#print axioms exterior_rows_of_partition
 #print axioms exterior_rows
 end Erdos23AdjacentNine.BalancedRows85

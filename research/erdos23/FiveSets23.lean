@@ -20,19 +20,23 @@ theorem independent_volume (B P : Finset V) (sub : P⊆B) (ind : Independent G P
   rw [union_comm Q P,cov,DenseExterior85.zero G _ ind,add_zero] at eq
   exact (sum_congr rfl (fun x hx => congrArg Finset.card (cov ▸ crosses G P Q ind x hx))) ▸ eq.symm
 
-/-- In a 23-edge exterior of minimum degree four, independent sets have
+/-- In an exterior with at most 23 edges of minimum degree four, independent sets have
 at most five vertices. In particular every exterior neighbourhood has at most five. -/
-theorem small {B : Finset V} (mass : edgesOn G B=23) (floor : ∀ x∈B,4≤(mask G B x).card)
+theorem small_of_le {B : Finset V} (mass : edgesOn G B≤23) (floor : ∀ x∈B,4≤(mask G B x).card)
     (P : Finset V) (sub : P⊆B) (ind : Independent G P) : P.card≤5 := by
   have eq := independent_volume G B P sub ind
   have b := sum_le_sum (s:=P) (fun x hx => floor x (sub hx))
   rw [sum_const,Nat.nsmul_eq_mul] at b
   omega
 
+theorem small {B : Finset V} (mass : edgesOn G B=23) (floor : ∀ x∈B,4≤(mask G B x).card)
+    (P : Finset V) (sub : P⊆B) (ind : Independent G P) : P.card≤5 :=
+  small_of_le G mass.le floor P sub ind
+
 /-- Distinct independent five-sets in an eleven-vertex triangle-free
-23-edge exterior of minimum degree four are disjoint. -/
-theorem disjoint_five (tri : G.CliqueFree 3) {B P Q : Finset V} (size : B.card=11)
-    (mass : edgesOn G B=23) (floor : ∀ x∈B,4≤(mask G B x).card) (pb : P⊆B) (qb : Q⊆B)
+exterior with at most 23 edges and minimum degree four are disjoint. -/
+theorem disjoint_five_of_le (tri : G.CliqueFree 3) {B P Q : Finset V} (size : B.card=11)
+    (mass : edgesOn G B≤23) (floor : ∀ x∈B,4≤(mask G B x).card) (pb : P⊆B) (qb : Q⊆B)
     (ip : Independent G P) (iq : Independent G Q) (pc : P.card=5) (qc : Q.card=5)
     (ne : P≠Q) : Disjoint P Q := by
   classical
@@ -54,7 +58,7 @@ theorem disjoint_five (tri : G.CliqueFree 3) {B P Q : Finset V} (size : B.card=1
     · exact iq x xq y (mem_inter.mp yc).2
   have edge : ∃ x∈W,∃ y∈W,G.Adj x y := by
     by_contra! ind
-    have bound := small G mass floor W wb ind
+    have bound := small_of_le G mass floor W wb ind
     omega
   obtain ⟨x,xw,y,yw,xy⟩ := edge
   have cb : C⊆B := subset_trans inter_subset_left pb
@@ -94,12 +98,20 @@ theorem disjoint_five (tri : G.CliqueFree 3) {B P Q : Finset V} (size : B.card=1
   rw [sum_const,Nat.nsmul_eq_mul] at volW
   have vol : (∑ t∈B,(mask G B t).card)=2*edgesOn G B := FiveHighParts.induced_volume G B
   have sums := sum_union (f:=fun t => (mask G B t).card) sep
-  rw [cov,vol,mass] at sums
+  rw [cov,vol] at sums
   have dz : B\Z=W := by rw [←cov,union_comm W Z]; exact union_sdiff_cancel_left sep.symm
   have all := independent_volume G B Z sdiff_subset iz
-  rw [dz,mass] at all
+  rw [dz] at all
   omega
 
+theorem disjoint_five (tri : G.CliqueFree 3) {B P Q : Finset V} (size : B.card=11)
+    (mass : edgesOn G B=23) (floor : ∀ x∈B,4≤(mask G B x).card) (pb : P⊆B) (qb : Q⊆B)
+    (ip : Independent G P) (iq : Independent G Q) (pc : P.card=5) (qc : Q.card=5)
+    (ne : P≠Q) : Disjoint P Q :=
+  disjoint_five_of_le G tri size mass.le floor pb qb ip iq pc qc ne
+
+#print axioms small_of_le
+#print axioms disjoint_five_of_le
 #print axioms independent_volume
 #print axioms small
 #print axioms disjoint_five
