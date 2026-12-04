@@ -72,7 +72,10 @@ private theorem adjacent_impossible {a b} (H : Layout G a b) (ab : G.Adj a b) : 
   simp [bit,ab] at parity
   omega
 
-private theorem touches_low {a b} (H : Layout G a b) (non : ¬G.Adj a b) :
+/-- Two nonadjacent triple classes and three independent low singletons
+would give an independent nine-set unless some triple touches a low. -/
+theorem nonadjacent_triples_touch {a b} (low : lows G⊆S G) (ls : G.IsIndepSet (lows G : Set V))
+    (different : N G a≠N G b) (ta : (twins G a).card=3) (tb : (twins G b).card=3) (non : ¬G.Adj a b) :
     0<(mask G (lows G) a).card ∨ 0<(mask G (lows G) b).card := by
   by_cases za : 0<(mask G (lows G) a).card
   · exact Or.inl za
@@ -85,10 +88,9 @@ private theorem touches_low {a b} (H : Layout G a b) (non : ¬G.Adj a b) :
   change ¬0<(mask G L b).card at zb
   have emptyA : mask G L a=∅ := card_eq_zero.mp (by omega)
   have emptyB : mask G L b=∅ := card_eq_zero.mp (by omega)
-  have reg := TwinRegion85.region G K.sat a b H.different non
-  have ls := (SevenUnique85.independent_parts K H.seven).2
+  have reg := TwinRegion85.region G K.sat a b different non
   have dis : Disjoint L E := disjoint_union_right.mpr
-    ⟨(separate H.aThree).mono_left H.lowSingle,(separate H.bThree).mono_left H.lowSingle⟩
+    ⟨(separate ta).mono_left low,(separate tb).mono_left low⟩
   have no {x y} (xe : x∈E) (yl : y∈L) (xy : G.Adj x y) : False := by
     rcases mem_union.mp (reg.clean x xe ((G.mem_neighborFinset _ _).mpr xy)) with ya|yb
     · exact notMem_empty y (emptyA ▸ (mem_inter.mpr ⟨ya,yl⟩ : y∈mask G L a))
@@ -102,7 +104,7 @@ private theorem touches_low {a b} (H : Layout G a b) (non : ¬G.Adj a b) :
     · exact Finset.disjoint_left.mp reg.separated ye (reg.clean x xe ((G.mem_neighborFinset _ _).mpr e))
   have lim := ind.card_le_indepNum.trans (Nine85.independence_in_obstruction_85 G K.sat.prop K.order K.mass (cap K) K.bad).le
   change (L∪E).card≤8 at lim
-  rw [card_union_of_disjoint dis,show L.card=3 from low_count K,show E.card=_ from reg.classes,H.aThree,H.bThree] at lim
+  rw [card_union_of_disjoint dis,show L.card=3 from low_count K,show E.card=_ from reg.classes,ta,tb] at lim
   omega
 
 private theorem nonadjacent_impossible {a b} (H : Layout G a b) (non : ¬G.Adj a b)
@@ -160,7 +162,8 @@ theorem two_triples_cut (sat : Maximal (fun H : SimpleGraph V => H.CliqueFree 3)
   obtain ⟨a,b,H⟩ := TwoTripleParity85.representatives K fifteen five
   by_cases edge : G.Adj a b
   · exact adjacent_impossible K H edge
-  rcases touches_low K H edge with h|h
+  rcases nonadjacent_triples_touch K H.lowSingle (SevenUnique85.independent_parts K H.seven).2
+      H.different H.aThree H.bThree edge with h|h
   · exact nonadjacent_impossible K H edge h
   · exact nonadjacent_impossible K H.swap (fun e => edge e.symm) h
 
@@ -181,6 +184,7 @@ theorem remaining_above_fourteen (many : 15≤(univ.image (N G)).card) :
   have eq : (univ.image (N G)).card=15 := by omega
   exact ⟨eq,remaining_profile K eq⟩
 
+#print axioms nonadjacent_triples_touch
 #print axioms two_triples_cut
 #print axioms remaining_profile
 #print axioms remaining_above_fourteen

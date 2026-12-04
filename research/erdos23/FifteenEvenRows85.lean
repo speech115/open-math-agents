@@ -50,10 +50,9 @@ theorem multiplicities :
   change P.card=J.card*2+(tripleTypes G).card at form
   exact ⟨cls,parts,by omega⟩
 
-/-- Equal neighbourhoods at two degree-six vertices force all high
-singletons to neighbour both, hence there are at most six high singletons. -/
-theorem low_twins {a b : V} (al : a∈lows G) (bl : b∈lows G) (ab : a≠b) (same : N G a=N G b) :
-    (roots G).card≤6 := by
+/-- Every high singleton sees both members of a low twin pair. -/
+theorem low_twins_neighbours {a b : V} (al : a∈lows G) (bl : b∈lows G) (ab : a≠b) (same : N G a=N G b) :
+    roots G⊆N G a := by
   classical
   let L := lows G
   let D : Finset V := {a,b}
@@ -100,7 +99,34 @@ theorem low_twins {a b : V} (al : a∈lows G) (bl : b∈lows G) (ab : a≠b) (sa
     have small := card_le_card incl
     have big : 2≤(mask G L x).card := two_contacts K empty xm
     omega
-  exact (card_le_card allRoots).trans_eq ((G.card_neighborFinset_eq_degree _).trans (mem_filter.mp al).2)
+  exact allRoots
+
+theorem low_twins {a b : V} (al : a∈lows G) (bl : b∈lows G) (ab : a≠b) (same : N G a=N G b) :
+    (roots G).card≤6 :=
+  (card_le_card (low_twins_neighbours K al bl ab same)).trans_eq
+    ((G.card_neighborFinset_eq_degree _).trans (mem_filter.mp al).2)
+
+theorem repeated_low_neighbours {a} (al : a∈lows G) (no : a∉S G) :
+    roots G⊆N G a ∧ (S G).card≤(roots G).card+1 := by
+  obtain ⟨b,row,ba⟩ : ∃ b,N G b=N G a ∧ b≠a := by
+    by_contra! h; exact no (mem_filter.mpr ⟨mem_univ _,h⟩)
+  have bl : b∈lows G := mem_filter.mpr ⟨mem_univ _,(sameSize G row).trans (mem_filter.mp al).2⟩
+  have bn : b∉S G := fun s => ba ((mem_filter.mp s).2 a row.symm).symm
+  have two := card_le_card (insert_subset (mem_sdiff.mpr ⟨bl,bn⟩)
+    (singleton_subset_iff.mpr (mem_sdiff.mpr ⟨al,no⟩)) : ({b,a} : Finset V)⊆lows G\S G)
+  rw [card_pair ba] at two
+  have e := card_sdiff_add_card_inter (lows G) (S G)
+  rw [inter_comm,low_count K] at e
+  have u := card_sdiff_add_card_inter (S G) (lows G)
+  change (roots G).card+_= (S G).card at u
+  exact ⟨low_twins_neighbours K al bl ba.symm row.symm,by omega⟩
+
+theorem lows_single_of_eight (eight : 8≤(S G).card) : lows G⊆S G := by
+  intro a al
+  by_contra no
+  obtain ⟨sub,count⟩ := repeated_low_neighbours K al no
+  have lim := (card_le_card sub).trans_eq ((G.card_neighborFinset_eq_degree _).trans (mem_filter.mp al).2)
+  omega
 
 /-- With fifteen types all low vertices have unique rows. The seven
 extra vertices allow four to seven repeated rows, all doubles or triples. -/
@@ -118,28 +144,16 @@ theorem fifteen_layout (fifteen : (univ.image (N G)).card=15) :
   change (S G).card+J.card=_ at types; rw [fifteen] at types
   have limit : (tripleTypes G).card≤J.card := card_le_card (filter_subset _ _)
   have eight : 8≤(S G).card := by omega
-  have sub : lows G⊆S G := by
-    intro a al
-    by_contra no
-    obtain ⟨b,row,ba⟩ : ∃ b,N G b=N G a ∧ b≠a := by
-      by_contra! h; exact no (mem_filter.mpr ⟨mem_univ _,h⟩)
-    have bl : b∈lows G := mem_filter.mpr ⟨mem_univ _,(sameSize G row).trans (mem_filter.mp al).2⟩
-    have bn : b∉S G := fun s => ba ((mem_filter.mp s).2 a row.symm).symm
-    have two := card_le_card (insert_subset (mem_sdiff.mpr ⟨bl,bn⟩)
-      (singleton_subset_iff.mpr (mem_sdiff.mpr ⟨al,no⟩)) : ({b,a} : Finset V)⊆lows G\S G)
-    rw [card_pair ba] at two
-    have e := card_sdiff_add_card_inter (lows G) (S G)
-    rw [inter_comm,low_count K] at e
-    have u := card_sdiff_add_card_inter (S G) (lows G)
-    change (roots G).card+_= (S G).card at u
-    have cap := low_twins K bl al ba row
-    omega
+  have sub := lows_single_of_eight K eight
   have u := card_sdiff_add_card_inter (S G) (lows G)
   rw [inter_eq_right.mpr sub,low_count K] at u
   change (roots G).card+3=_ at u
   exact ⟨sub,by omega,by omega,by omega,by omega⟩
 
 #print axioms multiplicities
+#print axioms low_twins_neighbours
+#print axioms repeated_low_neighbours
+#print axioms lows_single_of_eight
 #print axioms low_twins
 #print axioms fifteen_layout
 end Erdos23AdjacentNine.FifteenEvenRows85
