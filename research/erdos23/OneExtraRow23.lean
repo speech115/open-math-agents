@@ -15,11 +15,11 @@ noncomputable abbrev exceptional (X Y : Finset V) (p q : V) :=
   (X.filter fun x => ¬G.Adj x q)∪(Y.filter fun y => ¬G.Adj p y)
 
 /-- Every maximal independent exterior set of size at least four is one
-of four sets avoiding z, or z together with the three unmarked vertices
+of four sets avoiding z, or z together with the unmarked vertices
 of X. This statement does not require the full graph to have fourteen types. -/
-theorem classify (tri : G.CliqueFree 3) {B X Y : Finset V} {z p q : V}
-    (L : Shores G B X Y z) (u : (mask G X z).card=2) (v : (mask G Y z).card=3)
-    (only : extra G X Y z={(p,q)}) (S : Finset V) (sb : S⊆B) (ind : Independent G S)
+theorem classify_sparse (tri : G.CliqueFree 3) {B X Y : Finset V} {z p q : V}
+    (L : Shores G B X Y z) (u : 2≤(mask G X z).card) (v : 3≤(mask G Y z).card)
+    (px0 : p∈X) (qy0 : q∈Y) (only : extra G X Y z⊆{(p,q)}) (S : Finset V) (sb : S⊆B) (ind : Independent G S)
     (maximal : ∀ I : Finset V,I⊆B → Independent G I → S⊆I → S=I) (size : 4≤S.card) :
     S=X ∨ S=Y ∨ S=mask G X z∪mask G Y z ∨ S=exceptional G X Y p q ∨
     (S=insert z (X\mask G X z) ∧ S.card=4) := by
@@ -37,7 +37,7 @@ theorem classify (tri : G.CliqueFree 3) {B X Y : Finset V} {z p q : V}
       (x∈U ∧ y∈W) ∨ (x=p ∧ y=q) := by
     rcases BalancedRows85.missing G (z:=z) hx hy ne with h|h
     · exact Or.inl h
-    · rw [only,mem_singleton,Prod.mk.injEq] at h; exact Or.inr h
+    · exact Or.inr (Prod.mk.inj (mem_singleton.mp (only h)))
   have forced {x y} (hx : x∈U) (hy : y∈W) : ¬G.Adj x y :=
     neighbor_independent G tri z x y (mem_inter.mp hx).1 (mem_inter.mp hy).1
   have joinInd {I J : Finset V} (ix : Independent G I) (iy : Independent G J)
@@ -89,7 +89,10 @@ theorem classify (tri : G.CliqueFree 3) {B X Y : Finset V} {z p q : V}
         right; right; right; right
         refine ⟨eq,?_⟩
         have zx : z∉X\U := fun h => L.out (mem_union_left _ (mem_sdiff.mp h).1)
-        rw [eq,card_insert_of_notMem zx,card_sdiff_of_subset (show U⊆X from inter_subset_right),L.xs,u]
+        have n := congrArg Finset.card eq
+        change 2≤U.card at u
+        rw [card_insert_of_notMem zx,card_sdiff_of_subset (show U⊆X from inter_subset_right),L.xs] at n
+        omega
     · have incl : S⊆insert z (Y\W) := by
         intro i h
         rcases loc h with ⟨ix|iy⟩|rfl
@@ -107,15 +110,13 @@ theorem classify (tri : G.CliqueFree 3) {B X Y : Finset V} {z p q : V}
         by_cases pair : p∈S ∧ q∈S
         · let I := X.filter fun x => ¬G.Adj x q
           let J := Y.filter fun y => ¬G.Adj p y
-          have em : (p,q)∈extra G X Y z := only ▸ mem_singleton_self _
-          have xy := mem_product.mp (mem_filter.mp (mem_sdiff.mp em).1).1
           have cross {x y} (hx : x∈I) (hy : y∈J) : ¬G.Adj x y := by
             by_cases xp : x=p
             · exact xp ▸ (mem_filter.mp hy).2
             by_cases yq : y=q
             · exact yq ▸ (mem_filter.mp hx).2
-            have hu := (rule (mem_filter.mp hx).1 xy.2 (mem_filter.mp hx).2).resolve_right (fun h => xp h.1)
-            have hw := (rule xy.1 (mem_filter.mp hy).1 (mem_filter.mp hy).2).resolve_right (fun h => yq h.2)
+            have hu := (rule (mem_filter.mp hx).1 qy0 (mem_filter.mp hx).2).resolve_right (fun h => xp h.1)
+            have hw := (rule px0 (mem_filter.mp hy).1 (mem_filter.mp hy).2).resolve_right (fun h => yq h.2)
             exact forced hu.1 hw.2
           right; right; right; left
           apply maximal (I∪J) (union_subset (subset_trans (filter_subset ..) xb) (subset_trans (filter_subset ..) yb))
@@ -140,5 +141,16 @@ theorem classify (tri : G.CliqueFree 3) {B X Y : Finset V} {z p q : V}
       · exact Or.inl (maximal X xb L.ix (fun x h => (loc' h).resolve_right (fun j => qy ⟨x,mem_inter.mpr ⟨h,j⟩⟩)))
     · exact Or.inr (Or.inl (maximal Y yb L.iy (fun x h => (loc' h).resolve_left (fun j => px ⟨x,mem_inter.mpr ⟨h,j⟩⟩))))
 
+theorem classify (tri : G.CliqueFree 3) {B X Y : Finset V} {z p q : V}
+    (L : Shores G B X Y z) (u : (mask G X z).card=2) (v : (mask G Y z).card=3)
+    (only : extra G X Y z={(p,q)}) (S : Finset V) (sb : S⊆B) (ind : Independent G S)
+    (maximal : ∀ I : Finset V,I⊆B → Independent G I → S⊆I → S=I) (size : 4≤S.card) :
+    S=X ∨ S=Y ∨ S=mask G X z∪mask G Y z ∨ S=exceptional G X Y p q ∨
+    (S=insert z (X\mask G X z) ∧ S.card=4) := by
+  have em : (p,q)∈extra G X Y z := only ▸ mem_singleton_self _
+  have xy := mem_product.mp (mem_filter.mp (mem_sdiff.mp em).1).1
+  exact classify_sparse G tri L u.ge v.ge xy.1 xy.2 only.subset S sb ind maximal size
+
+#print axioms classify_sparse
 #print axioms classify
 end Erdos23AdjacentNine.OneExtraRow23
