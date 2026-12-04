@@ -8,9 +8,10 @@ variable {V : Type*} [Fintype V] (G : SimpleGraph V)
 /-- Flip a two-colouring of the residual set while keeping two independent
 outside parts opposite. The cheaper orientation pays for at most half the
 boundary edges and keeps all the crossing edges of the residual cut. -/
-theorem flip (A B D P : Finset V) (ab : Disjoint A B) (comp : D=(A∪B)ᶜ)
+theorem flip_with_side (A B D P : Finset V) (ab : Disjoint A B) (comp : D=(A∪B)ᶜ)
     (sub : P⊆D) (ia : Independent G A) (ib : Independent G B) :
-    ∃ c : V → Bool,lossOn G univ c+2*(∑ x∈P,(mask G (D\P) x).card)≤∑ x∈D,G.degree x := by
+    ∃ c : V → Bool,(c=(fun x => decide (x∈A∪P)) ∨ c=(fun x => decide (x∈A∪(D\P)))) ∧
+      lossOn G univ c+2*(∑ x∈P,(mask G (D\P) x).card)≤∑ x∈D,G.degree x := by
   classical
   let Q := D\P
   let h := fun X Y : Finset V => ∑ x∈X,(mask G Y x).card
@@ -47,10 +48,18 @@ theorem flip (A B D P : Finset V) (ab : Disjoint A B) (comp : D=(A∪B)ᶜ)
   rw [sum_add_distrib] at deg
   change _=h D (A∪B)+h D D at deg
   rw [boundary,inside] at deg
-  change ∃ c,lossOn G univ c+2*h P Q≤_
+  change ∃ c,(c=(fun x => decide (x∈A∪P)) ∨ c=(fun x => decide (x∈A∪Q))) ∧
+    lossOn G univ c+2*h P Q≤_
   by_cases best : h P A+h Q B≤h Q A+h P B
-  · exact ⟨_,by rw [o]; omega⟩
-  · exact ⟨_,by rw [t]; omega⟩
+  · exact ⟨_,Or.inl rfl,by rw [o]; omega⟩
+  · exact ⟨_,Or.inr rfl,by rw [t]; omega⟩
+
+/-- The cheaper of the two orientations gives the residual cut bound. -/
+theorem flip (A B D P : Finset V) (ab : Disjoint A B) (comp : D=(A∪B)ᶜ)
+    (sub : P⊆D) (ia : Independent G A) (ib : Independent G B) :
+    ∃ c : V → Bool,lossOn G univ c+2*(∑ x∈P,(mask G (D\P) x).card)≤∑ x∈D,G.degree x := by
+  obtain ⟨c,_,h⟩ := flip_with_side G A B D P ab comp sub ia ib
+  exact ⟨c,h⟩
 
 /-- Two nonadjacent residual vertices with internal degree three already
 cut six edges. If their full degrees are seven, the six residual degrees
@@ -82,6 +91,7 @@ theorem pair_cut (A B D : Finset V) (ab : Disjoint A B) (comp : D=(A∪B)ᶜ)
   change (∑ x∈D\P,G.degree x)+ (7+7)=_ at sum
   exact ⟨c,by omega⟩
 
+#print axioms flip_with_side
 #print axioms flip
 #print axioms pair_cut
 end Erdos23AdjacentNine.WingCut15

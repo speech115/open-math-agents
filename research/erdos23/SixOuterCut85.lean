@@ -8,7 +8,7 @@ namespace Erdos23AdjacentNine.SixOuterCut85
 open SixCoreShapes16 (Label)
 open SixOrbitCheck16 (Matrix word grow volume)
 open FiveTotals16 (edgesOn)
-open private mask neighbor_independent from AdjacentNine
+open private Independent mask neighbor_independent FiveHighParts.induced_volume from AdjacentNine
 open private right_volume from SixCoreOrbit16
 
 private def cuts : Array (Array Nat) := #[
@@ -33,20 +33,33 @@ private def side (k : Fin 14) (r : Fin 32) : Finset Label :=
 private def across (b : Matrix) (P : Finset Label) : Nat :=
   ∑ i∈P,(Pᶜ.filter fun j => b i j).card
 
+/-- Candidate label orders for the five-cycles occurring in the extensions. -/
+private def cycleRow : Fin 5 → Fin 5 → Label :=
+  ![![0,3,2,1,4],![0,1,2,5,3],![0,2,1,5,4],![0,1,2,5,4],![0,2,1,3,5]]
+
+private theorem cycle_inj : ∀ t,Function.Injective (cycleRow t) := by decide +kernel
+
 set_option maxRecDepth 12000 in
 set_option maxHeartbeats 3000000 in
 private theorem certificates (k : Fin 14) : ∀ r : Fin 32,
     let b := grow 5 (word 5 k) r
-    let q := across b (side k r)
-    volume b≤2*q ∨ 4≤q ∨ ∃ i j h : Label,b i j=true ∧ b j h=true ∧ b h i=true := by
+    let T := side k r
+    let q := across b T
+    (volume b=2*q ∧ ∀ i j,b i j=true → (i∈T ↔ j∉T)) ∨
+      (volume b≤2*q+2 ∧ ∃ t,∀ i : Fin 5,b (cycleRow t i) (cycleRow t (i+1))=true) ∨
+      ∃ i j h : Label,b i j=true ∧ b j h=true ∧ b h i=true := by
   fin_cases k <;> as_aux_lemma => decide +kernel
 
 open scoped Classical
 variable {V : Type*} [Fintype V] (G : SimpleGraph V)
 
-/-- On six triangle-free vertices some cut crosses all the edges or at least four. -/
-theorem cut_four (D : Finset V) (dc : D.card=6) (tri : G.CliqueFree 3) :
-    ∃ P⊆D,min 4 (edgesOn G D)≤∑ x∈P,(mask G (D\P) x).card := by
+/-- A six-vertex triangle-free graph has a cut crossing every edge, or a
+five-cycle and a cut crossing all but at most one edge. -/
+theorem cut_or_pentagon (D : Finset V) (dc : D.card=6) (tri : G.CliqueFree 3) :
+    ∃ P⊆D,
+      (edgesOn G D=∑ x∈P,(mask G (D\P) x).card) ∧ Independent G P ∧ Independent G (D\P) ∨
+      (edgesOn G D≤(∑ x∈P,(mask G (D\P) x).card)+1) ∧
+        ∃ g : Fin 5 ↪ V,univ.map g⊆D ∧ ∀ i,G.Adj (g i) (g (i+1)) := by
   classical
   obtain ⟨k,r,f,cov,adj⟩ := SixCoreOrbit16.five_and_one G D dc tri
   let b := grow 5 (word 5 k) r
@@ -73,14 +86,52 @@ theorem cut_four (D : Finset V) (dc : D.card=6) (tri : G.CliqueFree 3) :
     exact sum_congr rfl fun i _ => (card_map ..).symm.trans (congrArg card (row i))
   have vol : volume b=2*edgesOn G D := right_volume G D f cov b (fun i j _ _ => adj i j)
   have cert := certificates k r
-  change volume b≤2*across b T ∨ 4≤across b T ∨ _ at cert
   refine ⟨P,sub,?_⟩
-  rcases cert with allEdges|four|⟨i,j,h,ij,jh,hi⟩
-  · omega
-  · omega
+  rcases cert with ⟨allEdges,proper⟩|⟨almost,t,walk⟩|⟨i,j,h,ij,jh,hi⟩
+  · change volume b=2*across b T at allEdges
+    refine Or.inl ⟨by omega,?_,?_⟩
+    · intro x xm y ym xy
+      obtain ⟨i,it,rfl⟩ := mem_map.mp xm
+      obtain ⟨j,jt,rfl⟩ := mem_map.mp ym
+      exact ((proper i j ((adj i j).mp xy)).mp it) jt
+    · intro x xm y ym xy
+      obtain ⟨i,it,rfl⟩ := mem_map.mp (comp.symm ▸ xm)
+      obtain ⟨j,jt,rfl⟩ := mem_map.mp (comp.symm ▸ ym)
+      exact mem_compl.mp it ((proper i j ((adj i j).mp xy)).mpr (mem_compl.mp jt))
+  · change volume b≤2*across b T+2 at almost
+    let g := (⟨cycleRow t,cycle_inj t⟩ : Fin 5 ↪ Label).trans f
+    refine Or.inr ⟨by omega,g,?_,fun i => (adj _ _).mpr (walk i)⟩
+    intro x xm
+    obtain ⟨i,_,rfl⟩ := mem_map.mp xm
+    exact cov ▸ mem_map_of_mem f (mem_univ (cycleRow t i))
   · exact False.elim (neighbor_independent G tri (f i) (f j) (f h)
       ((G.mem_neighborFinset _ _).mpr ((adj i j).mpr ij))
       ((G.mem_neighborFinset _ _).mpr ((adj h i).mpr hi).symm) ((adj j h).mpr jh))
 
+/-- On six triangle-free vertices some cut crosses all the edges or at least four. -/
+theorem cut_four (D : Finset V) (dc : D.card=6) (tri : G.CliqueFree 3) :
+    ∃ P⊆D,min 4 (edgesOn G D)≤∑ x∈P,(mask G (D\P) x).card := by
+  classical
+  obtain ⟨P,sub,allEdges|⟨almost,g,subg,cycle⟩⟩ := cut_or_pentagon G D dc tri
+  · exact ⟨P,sub,by have := allEdges.1; omega⟩
+  · have lower (i : Fin 5) : 2≤(mask G D (g i)).card := by
+      have right := cycle i
+      have left := cycle (i-1)
+      rw [sub_add_cancel] at left
+      have mem (j : Fin 5) := subg (mem_map_of_mem g (mem_univ j))
+      have ne : ∀ j : Fin 5,j-1≠j+1 := by decide
+      have pair : ({g (i-1),g (i+1)} : Finset V)⊆mask G D (g i) := insert_subset
+        (mem_inter.mpr ⟨(G.mem_neighborFinset _ _).mpr left.symm,mem _⟩)
+        (singleton_subset_iff.mpr (mem_inter.mpr ⟨(G.mem_neighborFinset _ _).mpr right,mem _⟩))
+      simpa only [card_pair (g.injective.ne (ne i))] using card_le_card pair
+    have ten := sum_le_sum (s:=univ) (fun i _ => lower i)
+    rw [sum_const,card_univ,Fintype.card_fin,Nat.nsmul_eq_mul] at ten
+    have bound := sum_le_sum_of_subset_of_nonneg (f:=fun v => (mask G D v).card) subg (fun _ _ _ => Nat.zero_le _)
+    rw [sum_map] at bound
+    have vol := FiveHighParts.induced_volume G D
+    change (∑ x∈D,(mask G D x).card)=2*edgesOn G D at vol
+    exact ⟨P,sub,by omega⟩
+
+#print axioms cut_or_pentagon
 #print axioms cut_four
 end Erdos23AdjacentNine.SixOuterCut85
